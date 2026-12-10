@@ -58,10 +58,15 @@ cargo-nextest, proptest, clippy, cargo-deny. Default branch: `main`.
     `CLAUDE_REVIEW_MODEL`, `_EFFORT`.
   - Every Claude sub-agent: `CLAUDE_CODE_SUBAGENT_MODEL`.
   - `CODEX_ALLOWED_MODELS`, comma-separated: the only Codex models the scripts will start.
-    Effort is any level the model offers; Codex refuses an unknown one itself. Speed is
+    The scripts name no model of their own: with a role's `_MODEL` or this list unset, or a
+    model outside it, they stop before anything runs and say which setting.
+    Effort is any level the model offers (`codex debug models` lists them); Codex refuses an
+    unknown one itself. Speed is
     `base`, `fast` or `ultrafast`, sent as Codex's service tier (none, `priority`,
-    `ultrafast`). `fast` is about twice as quick and uses more of the ChatGPT allowance.
-    Codex takes an unknown tier silently, so the scripts refuse any other word.
+    `ultrafast`). `fast` is quicker and uses more of the ChatGPT allowance.
+    Codex only warns about an unknown tier and drops it, so the scripts refuse any other word.
+  - Every Codex run the scripts start passes `-c features.multi_agent_v2=true`, so it may
+    spawn its own Codex sub-agents.
 
 With auto-merge on and no reviewer, the loop runs from the ask to the deploy with one stop:
 the questions. An ask with UI in it has two more before that, both the designer's: its

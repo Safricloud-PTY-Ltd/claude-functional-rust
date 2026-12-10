@@ -35,8 +35,13 @@ written with the Write tool. `<scratch>` is your scratch folder: under an orches
 `scratch` line of your territory file, the only place outside the repo the write guard lets
 you write; as the main session, your own folder in the session scratchpad. It needs a `Write:` line of bare repo-relative paths (or `none`):
 the test file for a T brief; for an I brief every file carrying a stub tagged with its item.
-Prose goes on the next line; any word without a `/` exits 64. The script adds the role
-header. Every T brief says "import builders and strategies from test-support; one another
+Prose goes on the next line; any word without a `/` exits 64. No hook sees Codex, so the
+script holds that line to the role's write rule, as the write guard would hold a Claude
+sub-agent: a T brief names `<name>_tests.rs` beside an existing contract or
+`<crate>/tests/*.rs`; an I brief names existing `.rs` files under a crate's `src/` that carry
+a `@stub`, never a `lib.rs`, a `mod.rs` or a test. Anything else exits 64 before Codex
+starts, with the path and the reason. A change to `lib.rs` or `mod.rs` is yours to make. The
+script adds the role header. Every T brief says "import builders and strategies from test-support; one another
 test file would want is a Clarify, never a copy".
 
 ### 2. Run it
@@ -51,24 +56,37 @@ brief, at most three at once. Never chain a run with anything else in one comman
 Codex command asks the owner for approval even in bypass-permissions mode. Codex gets
 `workspace-write` with your PATH and no network. Model, effort and speed come from the role's
 settings (`CODEX_TEST_WRITER_*`, `CODEX_IMPLEMENTOR_*`: **Models** in `CLAUDE.md`); the
-optional effort argument overrides the effort for one brief. A model outside
-`CODEX_ALLOWED_MODELS`, or a speed other than `base`, `fast` (service tier `priority`) or
-`ultrafast`, exits 64 before anything runs. Beside the brief the script writes `.prompt`, `.out`
+optional effort argument overrides the effort for one brief. The script names no model of
+its own: a role with no `_MODEL` set, no `CODEX_ALLOWED_MODELS`, a model outside that list,
+or a speed other than `base`, `fast` (service tier `priority`) or
+`ultrafast`, exits 64 before anything runs, and the message names the setting. The summary
+line names the model the run was given. Every run passes
+`-c features.multi_agent_v2=true`, so a Codex session may spawn its own Codex sub-agents;
+they work in the same checkout, so what they change shows in the same touched list. Beside
+the brief the script writes `.prompt`, `.out`
 (full log), `.report` (last message), `.touched`, `.stray` and, last, `.exit` (plus its own
-`.allowed`, `.before` and `.after`); its header lists the exit codes.
+`.allowed`, `.before` and `.after`); its header lists the exit codes. When Codex itself
+fails, the summary carries the last lines of its log, which usually say why.
 
-Wait on your own runs with `wait-briefs.sh`, not on the background-task notice, in a Bash
-call with `timeout: 600000`:
+Wait on your own runs with `wait-briefs.sh`, not on the background-task notice:
 
 ```bash
 .claude/codex/wait-briefs.sh <scratch>/codex/T-app-5.3.brief <scratch>/codex/T-app-5.4.brief
 ```
 
+It waits 160 seconds, and that is the limit, not a default to raise: a sub-agent's
+foreground Bash call is moved to the background after 180 seconds whatever its `timeout`
+parameter says (measured 2026-11-10: a 220-second loop with `timeout: 600000` was moved at
+180), and a wait that is moved there ends your turn with runs still out. Bound any other
+long wait the same way, `timeout 170 <command>`, and call it again on exit 124.
+
 It prints one line per brief and exits 0 when every run has written its `.exit`, 3 when its
-540-second limit came first (call it again), and 4 when a run died: no `.exit`, and the
-process in its `.pid` is gone, so its background task was killed. A dead run's touched list
-was never written and its `codex-<id>` locks are still held: read its `.out` and
-`git status` before anything else. A mistyped brief path writes no `.exit` and no `.pid`, so
+limit came first (call it again), and 4 when a run died: no `.exit`, and the
+process in its `.pid` is gone, so its background task was killed. A dead run never listed
+what it touched, so the wait does it then (`run-brief.sh --audit`): it compares the tree
+with the run's own snapshot and prints the touched and stray lists, which also take in
+anything changed since the run died. Its `codex-<id>` locks are still held: read its `.out`
+and that list before anything else. A mistyped brief path writes no `.exit` and no `.pid`, so
 it shows as dead after 30 seconds; read the run's own output. Delete a brief's old `.exit` in
 the foreground before relaunching it. Never end your turn while a run is out. Keep commits
 and dispatches in separate Bash calls.
@@ -154,8 +172,9 @@ PR plus one. Request a round with the script, one Bash call per reviewer:
 It takes minutes, so run it with `run_in_background: true`. With PR reviewer `both`, start
 both reviewers at once, one call each, and wait for both. The script:
 
-- refuses a Codex model outside `CODEX_ALLOWED_MODELS` or an unknown speed, before anything
-  else (exit 64);
+- refuses a Codex review with no `CODEX_REVIEW_MODEL`, no `CODEX_ALLOWED_MODELS` or a model
+  outside that list, and an unknown speed, before anything else (exit 64). It names no
+  Codex model of its own; the Claude reviewer defaults to `opus`, Claude Code's own alias;
 - counts the reviewer's markers and stops at 9 (exit 3);
 - checks that the checkout it lives in is exactly the PR's head with a clean tree, since the
   reviewer reads that checkout: commit everything and push first;
