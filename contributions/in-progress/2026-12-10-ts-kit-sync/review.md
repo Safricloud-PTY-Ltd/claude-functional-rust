@@ -151,3 +151,30 @@ Files the workstream and the reserve both need: `code-standards/SKILL.md` and
    Linux and Windows.
 
 The `xtask` architect's own questions, #12 among them, come with these in one round.
+
+## Decisions, 2026-12-10
+
+Answered by the owner through `AskUserQuestion`:
+
+1. **`settings.json`:** commit the owner's working copy and add `gpt-6.2-sol` to
+   `CODEX_ALLOWED_MODELS`. The main model ships as `claude-fable-5-2`.
+2. **`CODEX_REVIEW_EFFORT`:** `ultra`.
+3. **#25:** the rule and the gate. `cargo xtask check` gets a ninth step.
+4. **#12** (the `xtask` architect's question): a helper one crate's tests need lives in that
+   crate's `mod testing`, one file per helper under `src/testing/`; `tests/api.rs` pulls the
+   file in with `#[path]`. `test-support` is for helpers several crates need.
+
+Decided by the orchestrator, to veto:
+
+- **CI runs on Linux, macOS and Windows** (question 4 above, not asked). The repository is
+  public, so standard runners cost nothing, and the sister kit runs the same three.
+- **#42 joins the effort.** Found by the `xtask` architect while orienting and reproduced by
+  the orchestrator: the shipped `Cargo.lock` pins a serde_json with three advisories, so a
+  fresh project fails the check's `deny` step. Fixed in the reserve, stage 6.
+- **`git archive` stays a read verb**, without `-o`, `--output`, `--remote` and `--exec`.
+  #28 said to drop it as the sister kit did, but `CONTRIBUTING.md` has architects check a
+  clean copy with `git archive HEAD | tar -x`.
+- **Any word bash would rewrite is refused in a git or gh command**, not only in `git add`
+  and `git commit`. The gh and read-verb rules judge the words the guard sees, so a
+  `$VAR` or a glob that bash expands afterwards would go round them. A glob meant for git
+  is quoted.

@@ -5,8 +5,14 @@ Branch `feat/2026-12-10-ts-kit-sync`, from `main` at `aeab601`. The sister kit i
 
 ## Decisions
 
-None yet. The four in the review, and the `xtask` architect's, are asked in wave 1's round
-and copied here, dated.
+From the review, answered by the owner on 2026-12-10:
+
+- `settings.json`: the owner's working copy is committed, with `gpt-6.2-sol` added to
+  `CODEX_ALLOWED_MODELS`. The main model ships as `claude-fable-5-2`.
+- `CODEX_REVIEW_EFFORT` is `ultra`.
+- #25 ships as the rule and the gate: a ninth step in `cargo xtask check`.
+- #12: a helper one crate's tests need lives in that crate's `mod testing`, one file per
+  helper under `src/testing/`, pulled into `tests/api.rs` with `#[path]`.
 
 ## Approach
 
@@ -58,7 +64,8 @@ show the bug.
   `orchestrator.md`, `architect.md`; `CLAUDE.md`, `README.md`, `AGENTS.md`.
 - **Stage 5, documents** (#33, #36): `CONTRIBUTING.md` (The project board),
   `orchestrator.md`, `architect.md`; `README.md` and the installer's report line.
-- **Stage 6, the scaffold's files** (#9, #13, #26, #41):
+- **Stage 6, the scaffold's files** (#9, #13, #26, #41, #42):
+  `assets/Cargo.lock` (serde_json 1.0.157; serde, serde_core, serde_derive 1.0.230);
   `assets/.githooks/pre-push` mode and the installer keeping modes; `assets/.cargo/config.toml`;
   `assets/.github/workflows/ci.yml`; `project-scaffold/bootstrap.cjs`, `toolchain.json`,
   `bootstrap.test.cjs`; `project-scaffold/SKILL.md`; `CONTRIBUTING.md` (Disk).
@@ -83,6 +90,16 @@ Deviations:
   approach is what kept failing review there.
 - 2026-12-10. The `xtask` architect runs without the test-writer and implementor loop.
   Grounds: measured in PR #21, the guards refuse both under `assets/`.
+- 2026-12-10. CI runs on Linux, macOS and Windows, and the owner isn't asked. Grounds: the
+  repository is public (`gh repo view --json visibility`), so standard runners are free.
+- 2026-12-10. #42 is filed and adopted: the shipped `Cargo.lock` fails `cargo deny check`.
+  Grounds: the architect's NEEDS, reproduced by the orchestrator in the scratch install
+  (shipped lock: `advisories FAILED`, three RUSTSEC ids; proposed lock: all four ok).
+- 2026-12-10. `git archive` stays readable without its writing options, where #28 said to
+  drop it. Grounds: `CONTRIBUTING.md` (Under an orchestrator) tells architects to use it.
+- 2026-12-10. A word bash would rewrite is refused in every git and gh command a sub-agent
+  runs. Grounds: `gh issue list $FLAGS` and `git diff $X` would otherwise carry `--web` or
+  `--output` past rules that read the words as written.
 
 ## Deferred
 
