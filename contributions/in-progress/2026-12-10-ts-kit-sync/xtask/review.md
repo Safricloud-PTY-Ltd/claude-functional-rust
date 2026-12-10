@@ -122,6 +122,26 @@ Linux container.
 
 (#25's "does the scaffold ship the gate" is already in the orchestrator's round.)
 
+## Decisions
+
+2026-12-10, the owner through the orchestrator's `AskUserQuestion` round:
+
+1. **#12: the crate's `mod testing`, mounted twice.** One file per helper under
+   `src/testing/`, compiled into the unit tests by `#[cfg(test)] mod testing;` in `lib.rs`
+   and pulled into `tests/api.rs` with `#[path = "../src/testing/<helper>.rs"]`. Applied to
+   xtask: `favourable_answer` once, and #11.4's metadata-shaped JSON strategy. The
+   orchestrator writes the Tests rule and wants the exact shape that compiles.
+2. **#25: rule and gate.** The ninth step, `no-matches-macro`, in the shape proposed above,
+   provided a plain `git grep` meets #25's rule exactly: fails on any line of a `.rs` file
+   outside `.claude/` that calls the macro, unless the file is a test file (name ends
+   `_tests.rs`, or a directory in its path is named `tests`) or the line is a comment.
+   Otherwise downstream's shape. I decide whether `src/testing/` is exempt and say why. The
+   gate is shown both ways on planted files in the scratch install.
+3. **`assets/Cargo.lock`**: done by the orchestrator, `b834cea`, issue #42.
+4. **Accepted as written:** #11.3 keyed to the literal `cargo-machete` command line; #11.4
+   properties drawing metadata-shaped JSON, each red against a named wrong body; #35 with no
+   test that runs git; the wrong exit-code-2 comments removed.
+
 ## What I'll need from the reserve
 
 - `assets/Cargo.lock`: serde_json 1.0.151 to 1.0.157; serde, serde_core, serde_derive
