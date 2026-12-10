@@ -241,7 +241,7 @@ test('the main session, which has no agent id, is not asked', () => {
 });
 
 test('every sub-agent may read with git, and none may change the branch, the tree or the remote', () => {
-  for (const type of ['architect', 'implementor', 'test-writer', 'designer', 'Explore']) {
+  for (const type of ['architect', 'implementor', 'test-writer', 'Explore']) {
     for (const command of ['git status --short', 'git log --oneline -5', 'git --no-pager diff HEAD -- src', 'git branch --show-current',
       'cd crates && git grep -n stub', 'git diff --stat', 'git show HEAD~1:README.md', 'git log --format=%h -3']) {
       allowed(ask(type, command), `${type}: ${command}`);

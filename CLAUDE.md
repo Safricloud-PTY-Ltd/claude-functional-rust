@@ -93,7 +93,8 @@ questions, and the pick between its three designs.
 - Build: `cargo build --release`
 - Coverage (the normal and slow suites; CI runs it with a floor):
   `cargo llvm-cov nextest --workspace --profile ci`
-- The hooks' own tests: `node --test ".claude/hooks/*.test.cjs"`
+- The hooks' own tests: `node --test ".claude/hooks/*.test.cjs"`; with the skills' too:
+  `node --test ".claude/hooks/*.test.cjs" ".claude/skills/*/*.test.cjs"`
 - Deploy: `<how it deploys, and how to see whether it worked; or "none: a contribution is
   finished when it is merged and main is green">`
 
@@ -120,8 +121,10 @@ Five agents, defined in `.claude/agents/`:
   or architecture decision, or something only that person can do), or both.
 - **designer** works before the plan on any ask that adds or reshapes something a user
   sees. It asks questions that narrow the direction, publishes three options as shareable
-  Artifact pages, and writes up the one the owner picks as a spec. It writes only in the
-  effort's `design/` folder, never product code. The main session spawns it and carries its
+  Artifact pages, each looked at rendered (the `design-preview` skill) before its link goes
+  out, and writes up the one the owner picks as a spec. It writes only in the effort's
+  `design/` folder, never product code, and its shell runs only the render script. The main
+  session spawns it and carries its
   questions and the pick to the owner; `claude --agent designer` runs one alone.
 - **architect** owns the shape of the code in its workstream. It restates the ask, reviews,
   plans, writes every contract, dispatches the other two a phase at a time, verifies and
@@ -140,8 +143,11 @@ code-standards skill and the same role file in `.claude/agents/`.
 Everyone works in this checkout on the one branch, at the same time. There are no
 worktrees. Parallel agents never share a file. Sub-agents edit, architects commit their own
 paths, and the orchestrator does every other git operation. Hooks in `.claude/hooks/`
-enforce who may write which files (territories included), block every other state-changing
-git command for sub-agents, and run rustfmt, clippy and the related tests after every edit.
+enforce who may write which files (territories included), hold each sub-agent's git and gh
+to reading, hold the designer's shell to the render script and the test-writer's and
+implementor's to an allowlist of validation and read commands, refuse PowerShell to every
+sub-agent, and run rustfmt, clippy and the related tests after every edit. They fence the
+tools, not the code a test or a build script runs, which can still write files.
 They don't see Codex. For a Codex brief, `run-brief.sh` takes the file locks and lists every
 path the run touched, `AGENTS.md` states the rules, and the architect checks the result.
 The full workflows live in the agent files.

@@ -4,11 +4,16 @@
 // reason on stderr. Deny by default:
 //
 //   main session (no agent_id)  anything: the orchestrator, or a solo architect
-//   PowerShell, or a tool the   refused to every sub-agent: no reader here can follow
-//   guard doesn't know          PowerShell's quoting and call operators, and sub-agents have Bash
-//   Monitor                     refused to a test-writer and an implementor; for other
-//                               sub-agents its command is judged as Bash, and one without a
-//                               command is refused
+//   PowerShell, or a tool the   refused to every sub-agent and to a designer: no reader here
+//   guard doesn't know          can follow PowerShell's quoting and call operators, and
+//                               sub-agents have Bash
+//   Monitor                     refused to a designer, a test-writer and an implementor; for
+//                               other sub-agents its command is judged as Bash, and one
+//                               without a command is refused
+//   designer (a sub-agent, or   one command only: node .claude/skills/design-preview/render.cjs
+//   a session started with      with the script's own flags, nothing chained, redirected or
+//   `claude --agent designer`)  expanded, and no --out (designer-policy.cjs). Checked before
+//                               anything else, with or without an agent_id
 //   test-writer, implementor    first, every word on an allowlist: their validation commands
 //                               (cargo, rustfmt), readers, cd, and the git and gh below
 //                               (worker-policy.cjs)
@@ -35,6 +40,7 @@ const path = require('node:path');
 const { fromShell, repoRelative, load, refusal } = require('./territory.cjs');
 const { ghRefusal } = require('./gh-policy.cjs');
 const { workerRefusal, workerFence } = require('./worker-policy.cjs');
+const { designerRefusal, designerFence } = require('./designer-policy.cjs');
 
 // `archive` stays, without -o, --output, --remote and --exec: CONTRIBUTING.md has architects
 // check a clean copy with `git archive HEAD | tar -x`.
@@ -344,19 +350,35 @@ function checkWorker(command, cwd, root) {
   if (why) refuse(why);
 }
 
+// The designer's fence (designer-policy.cjs): one command, the render script. A session
+// started with `claude --agent designer` has an agent_type and no agent_id, and is fenced too.
+function checkDesigner(command, cwd, root) {
+  let tokens;
+  try {
+    tokens = tokenize(command);
+  } catch (e) {
+    if (e instanceof Refused) refuse(designerFence(e.message));
+    throw e;
+  }
+  const why = designerRefusal(command, tokens, cwd, root);
+  if (why) refuse(why);
+}
+
 function decide(input) {
   const agentId = input.agent_id;
-  if (!agentId) return;
+  const agentType = input.agent_type ?? '';
+  const designer = agentType === 'designer';
+  if (!agentId && !designer) return;
   const tool = input.tool_name ?? 'Bash';
   // PowerShell has no reader here, and its quoting and call operators (& 'g'+'it', iex,
   // Start-Process) make one a losing game; sub-agents have Bash. An unknown tool is refused too.
   if (!SHELL_TOOLS.has(tool)) refuse(`${tool === 'PowerShell' ? 'PowerShell' : `the ${tool} tool`} is the main session's: sub-agents run commands through Bash, where the guard can read them.`);
-  const agentType = input.agent_type ?? '';
-  if (tool === 'Monitor' && WORKERS.has(agentType)) refuse(`Monitor is not the ${agentType}'s: it runs its brief's commands through Bash.`);
+  if (tool === 'Monitor' && (designer || WORKERS.has(agentType))) refuse(`Monitor is not the ${agentType}'s: it runs its ${designer ? 'render script' : 'brief\'s commands'} through Bash.`);
   if (tool === 'Monitor' && typeof input.tool_input?.command !== 'string') refuse('a Monitor with no command the guard can read is the main session\'s.');
   const command = input.tool_input?.command ?? '';
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   const cwd = input.cwd || root;
+  if (designer) { checkDesigner(command, cwd, root); return; }
   if (WORKERS.has(agentType)) checkWorker(command, cwd, root);
   checkReviewRequest(command);
   if (!/\b(git|gh)\b/.test(command)) return;

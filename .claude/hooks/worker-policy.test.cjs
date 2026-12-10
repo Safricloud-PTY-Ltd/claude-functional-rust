@@ -216,7 +216,7 @@ test('git and gh inside a worker command still answer to the git guard', () => {
 
 test('the fence is the two workers\' own: an architect, Explore and the main session keep their shell', () => {
   for (const command of ['sed -n 1,40p Cargo.toml', 'echo x > notes.txt', 'cargo xtask check', 'cargo fmt --all', 'node -e "1"', 'cargo test -p $CRATE']) {
-    for (const who of ['architect', 'Explore', 'designer']) allowed(ask(who, command), `${who}: ${command}`);
+    for (const who of ['architect', 'Explore']) allowed(ask(who, command), `${who}: ${command}`);
   }
   const main = spawnSync(process.execPath, [POLICY], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo x > notes.txt' } }), encoding: 'utf8',

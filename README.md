@@ -71,10 +71,11 @@ AGENTS.md                     Codex's entry point, as brief runner or reviewer, 
   settings.json               registers the hooks and makes the orchestrator the default agent
   agents/                     orchestrator, designer, architect, test-writer, implementor
   codex/run-brief.sh          runs a test-writer or implementor brief on Codex (Brief runner: codex, off by default)
-  hooks/                      write guard, git and gh guard, territories, post-edit rustfmt/clippy/tests, and their tests
+  hooks/                      write guard, git and gh guard, the shell fences, territories, post-edit rustfmt/clippy/tests, and their tests
   skills/
     code-standards/           the rulebook: how every crate, function, error and test is written
-    project-scaffold/         the toolchain, plus the workspace it installs, in assets/
+    project-scaffold/         the toolchain, the workspace it installs (assets/), and the script that installs it
+    design-preview/           renders a page in headless Chrome so the designer looks before the owner does
 ```
 
 Nothing else is copied. The scaffold's own working files (this README, `bin/`,
@@ -192,9 +193,11 @@ project. A few things follow from that:
   five negative cases in the skill's **Versions** section. Don't build inside `assets/`.
   A change to `assets/` reaches only new projects: say what an installed one copies by
   hand, under **Upgrading an installed project** in the skill.
-- **The hooks have tests, run with node's own runner**, from any shell:
-  `node --test ".claude/hooks/*.test.cjs"`. They ship with the hooks, so a project that
-  adapts a hook can run them too. In this repo the write guard keeps test-writers and
+- **The hooks, the Codex and review scripts, the bootstrap script and the render script
+  have tests, run with node's own runner**, from any shell:
+  `node --test ".claude/hooks/*.test.cjs" ".claude/skills/*/*.test.cjs"`. They ship with
+  what they test, so a project that adapts a hook can run them too. The render script's
+  tests start a real browser and skip, visibly, on a machine without one. In this repo the write guard keeps test-writers and
   implementors out of `assets/`, so a Rust change there is made by an architect in a
   scratch install, without the loop.
 
