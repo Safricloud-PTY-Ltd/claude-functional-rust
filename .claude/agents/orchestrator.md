@@ -207,6 +207,12 @@ effort's id.
 - **After the branch**: find the board, open the effort issue (titled with the effort's id
   and the ask in a few words, its body the ask in a sentence and its source; or label the
   existing issue when the ask is one issue), put it on the board and set it In Progress.
+  Finding the board ends in the link check, after every link and for a board the owner
+  named: write `linked: yes (read back #<number>)` beside the project's number, and put
+  nothing on a board that hasn't passed it. An unlinked project still takes issues, so
+  nothing else shows a missed link. A possible orphan (an open, unlinked project titled
+  after the repository, or several stamped as its board) goes to the owner: adopt one, or
+  start a new board.
 - **While you orient**: read the whole board along with the open issues. Name in the
   review the Todo items this effort should adopt. Name too every item still In Progress
   except this effort's own issue: one effort is live at a time, so each is left over from

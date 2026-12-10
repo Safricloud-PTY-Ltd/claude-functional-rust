@@ -43,6 +43,15 @@ installed, so your crates are never at risk. But `CLAUDE.md` and `CONTRIBUTING.m
 those paths, and `--force` will overwrite your project description and your own gotchas.
 Commit before you use it.
 
+A re-run without `--force` only adds files that are new, so it never upgrades a guard: the
+old `git-policy.cjs`, `guard-git.sh`, `guard-writes.sh` and `settings.json` stay, with the
+old rules, and the report's "kept N existing file(s)" is the only sign. Take guard changes
+with `--force`, then restore your `CLAUDE.md` settings and description and your own
+`CONTRIBUTING.md` gotchas from git. `--force` never touches what the scaffold installed at
+the root (`Cargo.toml`, `xtask/`, CI, the pre-push hook): the
+[project-scaffold](.claude/skills/project-scaffold/SKILL.md) skill lists what to copy by
+hand after each release, under **Upgrading an installed project**.
+
 Requirements:
 
 - **Node 24+**, for the command and for the hooks, which parse their input with node.

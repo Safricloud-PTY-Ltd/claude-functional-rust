@@ -115,7 +115,9 @@ const applyPlan = (plan) => {
 const formatReport = (plan, target) => {
   const created = plan.filter((action) => action.kind === 'create').length;
   const skipped = plan.length - created;
-  const kept = skipped === 0 ? '' : `\n  kept ${skipped} existing file(s); --force overwrites`;
+  const kept = skipped === 0
+    ? ''
+    : `\n  kept ${skipped} existing file(s), so nothing already installed was upgraded: the guards\n  and settings are as they were. --force overwrites them (commit first: it also replaces\n  CLAUDE.md and CONTRIBUTING.md)`;
   return [
     `\n  wrote ${created} file(s) to ${target}${kept}`,
     '',

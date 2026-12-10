@@ -370,15 +370,51 @@ tasks this effort adopted, or which parent it gave each.
 literally into the next command, one lookup and one use, so each call shows what it acted
 on. Text with quotes or newlines (an issue body) goes in a scratch file and `--body-file`.
 
-- **Find the board.** It is the open project linked to this repository:
-  `gh api graphql -f query='query { repository(owner: "<o>", name: "<r>") { projectsV2(first: 20) { nodes { number title url closed id } } } }'`.
-  With none, create one named after the repository and link it:
-  `gh project create --owner <o> --title '<r>' --format json`, then
-  `gh project link <number> --owner <o> --repo <o>/<r>`. A project shows in that query only
-  after it is linked. With more than one open, stop and ask the owner which, and write the
-  number into the plan's **Board** section so no later step asks again. The choice lasts
-  the effort; the owner makes it last by unlinking the others (`gh project unlink`). Never
-  match a project by its title: titles aren't unique in an organisation.
+- **Find the board.** It is the open project linked to this repository. The board is
+  linked when the **link check** below says so, never on a command's word: an issue or a
+  PR goes onto a project whether or not it is linked, so a missed link fails silently.
+  1. **Linked ones.** Run the link check's query and take its nodes with `closed: false`.
+     A closed project stays linked and stays in the list, so it never counts. With one,
+     that is the board. With more than one, stop and ask the owner which. With none, go on.
+  2. **An orphan.** A project an earlier effort created whose link never landed (the
+     session stopped between the two calls) is the one to link, not a reason for a second
+     project. List the owner's projects:
+     `gh api graphql -f query='query { repositoryOwner(login: "<o>") { ... on ProjectV2Owner { projectsV2(first: 100) { totalCount nodes { number title closed shortDescription repositories(first: 1) { totalCount } } } } } }'`
+     (one query for an organisation or a user). Of the open ones linked to no repository
+     (`repositories.totalCount` 0): exactly one whose `shortDescription` is
+     `Board for <o>/<r>` is this repository's, so link it and run the link check. With none
+     stamped, one titled exactly `<r>` may be an orphan from before the stamp, or the
+     owner's own: ask the owner whether to adopt it (by number) or start a new board. Two
+     or more stamped ones go to the owner the same way, all named. A title alone never
+     adopts a project: titles aren't unique. The owner retires a board by closing it or
+     clearing its description; one that is only unlinked would be linked again here.
+  3. **Create.** `gh project create --owner <o> --title '<r>' --format json`, then stamp it
+     at once, `gh project edit <number> --owner <o> --description 'Board for <o>/<r>' --format json`,
+     then `gh project link <number> --owner <o> --repo <o>/<r>`, then the link check. Write
+     the new number into the plan even if a later step fails.
+
+  A board the owner names by number is read first, since the link check lists only linked
+  projects:
+  `gh api graphql -f query='query { repositoryOwner(login: "<o>") { ... on ProjectV2Owner { projectV2(number: <number>) { number closed } } } }'`.
+  `closed: true`, or a `NOT_FOUND` error, stops the effort for the owner. Then run the link
+  check; if the number isn't in it, link it and run the link check again. Write the number
+  into the plan's **Board** section, with `linked: yes (read back #<number>)`, so no later
+  step asks again. The choice lasts the effort; the owner makes it last by unlinking the
+  others (`gh project unlink <number> --owner <o> --repo <o>/<r>`).
+- **The link check.**
+  `gh api graphql -f query='query { repository(owner: "<o>", name: "<r>") { projectsV2(first: 100) { totalCount nodes { number title url closed id } } } }'`.
+  After a link, the board's number must be in it with `closed: false`; if it isn't, stop and
+  give the owner what the link and the query printed. `gh project link` prints nothing on
+  success when its output isn't a terminal, and linking an already-linked project exits 0
+  the same way, so its silence proves nothing: only this query does.
+- **`<o>` is a login, never `@me`.** `gh project link` fails with `--owner @me`: with
+  `--repo <o>/<r>` it says the project "has different owner from '@me'", and with a bare
+  `--repo <r>` it looks for `@me/<r>`. Create the board under the repository's owner,
+  `<o>`, whatever account is logged in.
+- **Paging.** GraphQL refuses `first` above 100 (`EXCESSIVE_PAGINATION`). When a query's
+  `projectsV2` `totalCount` is above the nodes printed, add
+  `pageInfo { endCursor hasNextPage }` beside `nodes`, and run it again with
+  `after: "<endCursor>"` beside `first` until `hasNextPage` is false.
 - **Its ids, once per session.** `gh project field-list <number> --owner <o> --format json`
   gives the Status field (the entry of `.fields` named `Status`), its `id`, and each
   option's `name` and `id` under its `.options`. The project's own `id` is in the query
@@ -485,6 +521,16 @@ board then shows it Done; adding an item that is already on the board; a pull re
 an item; a repository owned by a user, not an organisation; an organisation that forbids
 its members to create projects; and a `Fixes` closing the effort issue at a merge. The
 first time one of those happens, write down what GitHub printed, here.
+
+The link check, the orphan rules, the stamp, the lookup of a named board, the `@me`
+failures and the paging limit come from the sister kit, where each was measured on
+2026-11-18 against throwaway projects in an organisation and under a user (gh 2.89): a
+silent `gh project link`, a re-link exiting 0, `item-add` on an unlinked project exiting 0
+and leaving it unlinked, a closed project still listed as linked, an unlinked project's
+`repositories.totalCount` of 0, open, closed and `NOT_FOUND` lookups, and
+`EXCESSIVE_PAGINATION` above 100. None was repeated in this kit, which has never run an
+effort with the board on. Not run in either kit: adopting a stamped orphan end to end, and
+a second page of the link check.
 
 ## Gotchas
 
