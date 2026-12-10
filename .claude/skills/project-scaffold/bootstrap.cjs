@@ -175,9 +175,13 @@ function installSteps(toolchain) {
 
 function run(program, args, cwd) {
   process.stdout.write(`\n> ${program} ${args.join(' ')}\n`);
-  // shell on Windows only, where rustup and cargo may be .cmd shims; the arguments are this
-  // script's own words, never input.
-  const r = spawnSync(program, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+  // Through the shell on Windows only, where rustup and cargo may be .cmd shims, and then as
+  // one command line: node warns about an argument list with a shell (DEP0190), since it
+  // joins the words unescaped. That is safe here because every word is this script's own
+  // (a program name, a fixed flag, a tool name from toolchain.json), never input.
+  const r = process.platform === 'win32'
+    ? spawnSync([program, ...args].join(' '), { cwd, stdio: 'inherit', shell: true })
+    : spawnSync(program, args, { cwd, stdio: 'inherit' });
   if (r.error) return `${program} could not be started (${r.error.code})`;
   return r.status === 0 ? null : `${program} ${args.join(' ')} exited ${r.status}`;
 }

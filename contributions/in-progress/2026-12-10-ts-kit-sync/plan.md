@@ -81,7 +81,26 @@ show the bug.
   `contributions/in-progress/2026-12-10-ts-kit-sync/xtask/*` — ask: #11, #35, #25's gate
   if the owner wants it, #12 applied to xtask — depends on: none
 
-Deviations:
+Deviations: none from the plan. DONE on 2026-12-10 and verified by the orchestrator: its
+three commits (`4a4a356`, `2c61647`, `ff88e09`) touch only its territory; `cargo xtask check`
+in its scratch install, shown identical to the repo's assets by `diff -r`, passed 9 of 9,
+plain and under `submodule.recurse=true`; a planted `matches!` line failed exactly the
+ninth step and its removal restored 9 of 9. It built #25's gate as one `git grep`
+(`-e <call> --and --not -e <comment>`), not downstream's new `Expectation` variant.
+
+## What landed, by commit
+
+| Stage | Issues | Commits |
+| :-- | :-- | :-- |
+| xtask (architect) | #11, #12, #25, #35 | `2c61647` |
+| 1 guards | #10, #23, #27, #28, #29, #30, #31, #32 | `83eae12`, `420d82e` |
+| 2 workers' shell | #38 | `b80b7d3` |
+| 3 Codex | #22, #24, #39 | `1b89bf5` |
+| 4 designer | #34, #37 | `c07ec7d` |
+| 5 documents | #33, #36 | `9f5d645` |
+| 6 scaffold files | #9, #13, #26, #41, #42 | `b834cea`, `5374d1e`, `cac39db`, and the mode-only commit after it |
+| 7 CI | #40 | `efb1848` |
+| standards for the workstream | #12, #25, #35 | `2b94874` |
 
 ## Decisions made mid-loop
 
@@ -100,6 +119,38 @@ Deviations:
 - 2026-12-10. A word bash would rewrite is refused in every git and gh command a sub-agent
   runs. Grounds: `gh issue list $FLAGS` and `git diff $X` would otherwise carry `--web` or
   `--output` past rules that read the words as written.
+- 2026-12-10. The workers' fence allows no `--target-dir` and no `CARGO_TARGET_DIR`, where
+  the review said one under the workstream's scratch folder. Grounds: nothing in the
+  documented flow has a test-writer or implementor build outside the shared `target/`.
+- 2026-12-10. The workers' fence also takes a redirect to `/dev/null`, `RUST_BACKTRACE=` and
+  `PROPTEST_CASES=` in front of cargo, and `timeout <n>` in front of cargo or rustfmt, none
+  of which the sister kit's fence allows. Grounds: Rust briefs and agents use all three,
+  and none can name a program or a file.
+- 2026-12-10. `run-brief.sh` refuses a `Write:` line the role may not write before Codex
+  starts, where the sister kit marks such a file after the run. Grounds: a brief that can't
+  be right shouldn't spend allowance.
+- 2026-12-10. On a failed Codex run the summary prints the last 15 lines of its log, not a
+  parsed list of errors. Grounds: Codex's output format wasn't measured here, and no Codex
+  run was made.
+- 2026-12-10. The coverage profile name is a fixed `coverage-%9m.profraw`, where #26
+  proposed the workspace's name as prefix. Grounds: measured with cargo-llvm-cov 0.9.1, the
+  prefix made no difference to what was collected.
+- 2026-12-10. CI is written for this kit, not ported file by file: one verify script, no
+  prettier job (the assets are Rust), and the scaffold job installs the tools prebuilt from
+  `toolchain.json`, with the bootstrap script's own install step run weekly and by dispatch.
+- 2026-12-10. No Linux run was made locally: Docker Desktop was not running, and starting
+  it is not the orchestrator's to do. The new CI on the PR is the Linux and macOS evidence.
+
+## Not measured
+
+- Any real Codex run: the 6.2 models, `ultra` effort, and `features.multi_agent_v2`.
+- The designer flow end to end with a spawned designer, and the render script off Windows.
+- #13's failure itself (it needs a workspace whose features have diverged); only that the
+  check passes with the new alias.
+- The board's link check and orphan rules, which come from the sister kit's measurements.
+- Whether Claude Code reloads `settings.json` on save, so `CLAUDE.md` still says to restart.
+- A sub-agent really running a refused command in a live bootstrapped session: the guards
+  were exercised by their tests and by hand-built hook input.
 
 ## Deferred
 

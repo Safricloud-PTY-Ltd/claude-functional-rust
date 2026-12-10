@@ -299,6 +299,28 @@ repository (read-only git, every other verb, hidden git, and the architect's `ad
 not to run project hooks at all, so don't take a quiet guard in that session as proof it
 allowed something; test a hook with hand-built input.
 
+On 2026-12-10 (Windows 11, cargo 1.98.1, cargo-nextest 0.9.145, cargo-deny 0.20.2,
+cargo-machete 0.9.2, cargo-llvm-cov 0.9.1, git 2.49.0) the check gained its ninth step and
+the lock was renewed:
+
+- With the lock as shipped until then, `cargo deny check advisories` failed on
+  RUSTSEC-2026-0649, -0650 and -0659 (serde_json 1.0.151), and after that bump on a yanked
+  serde_core 1.0.229. With serde_json 1.0.157 and serde, serde_core and serde_derive 1.0.230
+  it passed.
+- A project built with the installer and `bootstrap.cjs --no-install`, then committed,
+  passed `cargo xtask check`, all nine steps. So did a scratch install of the same files
+  under `submodule.recurse=true`, where `no-stubs` had failed before with git's exit 128.
+- In that scratch install, a `matches!` line planted in an untracked file under
+  `crates/shared/src/` failed exactly `no-matches-macro`, and a `stub!` line planted under
+  `xtask/src/` exactly `no-stubs`.
+- Coverage with the default profile name left 184 raw profiles (9.6 MB) for 175 tests; with
+  `LLVM_PROFILE_FILE_NAME='coverage-%9m.profraw'`, 24 (0.6 MB), and the same 100% lines.
+- With the `xtask` alias building into `target/xtask`, the check passed. The failure the
+  alias is there to prevent was measured in a downstream project, not here.
+- Not run here: any of it on Linux or macOS, which `.github/workflows/scaffold.yml` in the
+  kit's own repository now does on every change to the scaffold and weekly, and the
+  bootstrap script's install step.
+
 The three test suites were added on 2026-11-10, after the sister TypeScript kit, where one
 slow UI test had refused three pushes in a row under the suite's own load. Measured in one
 place: scratch installs of these assets on Windows 11 (cargo 1.98.1, cargo-nextest 0.9.145,
