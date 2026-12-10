@@ -31,6 +31,7 @@ is only the starting point.
 | No unused dependencies | `cargo machete` |
 | Licences, advisories, yanked crates, unknown registries | `cargo deny check` (`deny.toml`) |
 | No stub reaches `main` | `cargo xtask check`, step `no-stubs` |
+| No `matches!` outside tests (over an owned enum it hides a wildcard arm) | `cargo xtask check`, step `no-matches-macro` |
 | Tests red before green; properties | `cargo nextest`, `proptest`; the loop itself |
 | A test that depends on the clock or the machine can't refuse a push: slow tests run in CI only, perf tests by hand only | the profiles in `.config/nextest.toml` (`default`, `slow`, `perf`, `ci`); the `test` step of `cargo xtask check`, which passes the normal suite's filter itself |
 | Line coverage floor, over the normal and slow suites | CI job `coverage`: `cargo llvm-cov nextest --profile ci --fail-under-lines` |
@@ -60,7 +61,7 @@ orchestrator's **Installing the scaffold**). Do it on a `chore/<yyyy-mm-dd>-scaf
 
    `cargo-mutants` is optional, for mutation testing by hand.
 3. Commit the copied files, then run `cargo xtask check`. The `no-stubs` step searches with
-   `git grep`, so it needs a git repository. All eight steps pass on the starter tree. If one
+   `git grep`, so it needs a git repository. All nine steps pass on the starter tree. If one
    fails here, the environment differs from the validated one: fix the environment before
    touching the configs.
 4. Fill in `CLAUDE.md`'s placeholders with the owner: the project paragraph, the settings,
@@ -106,8 +107,26 @@ contribution turns it back on.
   step is what stops one from merging. Its search is line-anchored (`^[[:space:]]*stub!\(`), so
   a string or a doc that mentions the macro doesn't match. It searches untracked files too
   (`--untracked`; ignored files stay out), since a new contract file is untracked mid-phase. It
+  passes `--no-recurse-submodules` because git refuses `--untracked` together with submodule
+  recursion. Under a user's `submodule.recurse=true` the search would otherwise exit 128 and
+  fail every run with no stub in the tree (claude-functional-rust#35). The `no-matches-macro`
+  step carries the flag for the same reason. It
   skips `crates/shared`, which defines and tests the macro, and `.claude`, where this skill's
   template copy of `crates/shared` lives.
+- **`matches!` is refused outside tests.** The `no-matches-macro` step fails on any line of a
+  `.rs` file outside `.claude` that calls the macro, unless the file is a test file (its name
+  ends `_tests.rs`, or a directory in its path is named `tests`) or the line is a `//` comment,
+  doc lines included. It is one `git grep` with two patterns, a call
+  (`(^|[^[:alnum:]_])matches[[:space:]]*!`) `--and --not` a comment line (`^[[:space:]]*//`).
+  So `assert_matches!` doesn't match, and the step's own source, which spells the pattern with
+  a bracket after `matches`, doesn't match itself. A text search can't tell whose enum a line
+  matches, so the gate is wider than the rule on purpose (code-standards, Types). A call
+  followed by a trailing comment still counts. A mention inside a string or a `/* */` block
+  fails the step: reword the line. Test helpers under `src/testing/` are not exempt; they
+  build values and don't assert. The root manifest allows `clippy::match_like_matches_macro`,
+  which would otherwise ask for the macro back. Clippy's own `disallowed-macros` was
+  measured downstream and not used: at clippy 0.1.98 it also fires inside `#[cfg(test)]`
+  modules and on `assert!(matches!(…))`.
 - **Tests are exempt from the no-panic lints** through the `allow-*-in-tests` keys in
   `clippy.toml`; panicking is how a test fails. The keys cover `#[test]` functions only, not
   helpers in test files.
@@ -300,5 +319,5 @@ assets/
   .github/dependabot.yml     weekly, grouped: cargo and actions
   .github/workflows/ci.yml   check on Linux and Windows; coverage floor, which runs the slow suite; never the perf suite
   crates/shared/             stub!
-  xtask/                     cargo xtask check: fmt, clippy, test (the normal suite), doctest, deny, machete, no-stubs, purity
+  xtask/                     cargo xtask check: fmt, clippy, test (the normal suite), doctest, deny, machete, no-stubs, purity, no-matches-macro
 ```

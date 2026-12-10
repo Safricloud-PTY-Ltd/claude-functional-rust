@@ -159,8 +159,8 @@ version:
 
 Every one of those that a tool can check is checked by a tool: rustc, clippy (the workspace
 lint table and `clippy.toml`), rustfmt, cargo-deny, cargo-machete, or `cargo xtask check`.
-That last one runs eight gates in one report: fmt, clippy, tests, doc tests, deny, machete,
-no stubs left, and crate purity. The
+That last one runs nine gates in one report: fmt, clippy, tests, doc tests, deny, machete,
+no stubs left, crate purity, and no `matches!` outside tests. The
 [project-scaffold](.claude/skills/project-scaffold/SKILL.md) skill installs that toolchain and
 documents which tool enforces which rule.
 

@@ -35,11 +35,12 @@ crates/
       <fn_name>_slow_tests.rs, <fn_name>_perf_tests.rs
                            its slow and perf tests, when it has any (see Tests)
       <concept>/mod.rs     a sub-module when a concept needs several files; same rules inside
+      testing/             test helpers this crate's own tests share, one per file (see Tests)
     tests/
       api.rs               black-box test through the public API: what a replacement must pass
   store-postgres/          kind adapter: one external thing behind one port, plus its fake
   app/                     kind app: the composition root; wires adapters into core
-  test-support/            kind tool: test helpers more than one test file needs; dev-dependency only
+  test-support/            kind tool: test helpers more than one crate's tests need; dev-dependency only
 xtask/                     kind tool: `cargo xtask check`
 ```
 
@@ -152,6 +153,20 @@ what would change on the other side?* If nothing, there is no boundary to draw.
 
 - Enums with data over trait-object hierarchies. `match` exhaustively; no `_ =>` arm over an
   enum this workspace owns, so adding a variant is a compile error everywhere it matters.
+  `matches!(x, Kind::A)` over an owned enum is that wildcard arm in disguise: it answers
+  `false` for every other variant, the ones added later included, and the compiler never
+  asks what a new variant should mean there. So it is forbidden too. Write a `match` that
+  names every variant, with the `false` ones joined in one arm (`Kind::B | Kind::C => false`;
+  separate arms with equal bodies trip clippy's `match_same_arms`). A test may still assert
+  with `matches!`.
+  - **The gate is wider than the rule** (enforced): `cargo xtask check` refuses any
+    `matches!` outside a test file, whatever it matches, because a text search can't tell
+    whose enum a line names. For a type the workspace doesn't own, write what the macro
+    stood for: a set of chars, bytes or numbers as `contains` (`b"ab".contains(&byte)`),
+    another crate's enum in a condition as `if let`, and as a `bool` value as a `match` with
+    `_ => false`, which is the right shape there. A test file is one whose name ends
+    `_tests.rs` or that sits under a `tests/` directory; a helper under `src/testing/`
+    is not one, and builds values with `match`.
 - Values that must not be mixed are newtypes: `pub struct OrderId(u64);` with a constructor in
   the crate's `types.rs`. Units are types too: `Money`, `Quantity`, `Timestamp`.
 - Derive what a value type should have: `Debug, Clone, PartialEq, Eq` as a floor; `Copy` when
@@ -295,17 +310,30 @@ mod tests;
   reference tool is never a dependency. Measure an expected value before a contract or test
   asserts it; never write down what a reference "should" produce.
 - No mocking crates. Pure functions don't need them; effects take the fake.
-- A test helper is never copied. One that two test files need (a builder, a proptest strategy,
-  an encoder that is a parser's inverse) lives in the `test-support` crate and is imported
-  from there; if it isn't there, report it to the architect, who writes its contract.
-  A helper over a crate's own private types, which `test-support` can't name, lives in that
-  crate's `#[cfg(test)] mod testing` instead. The same goes for the vocabulary crate's
-  colocated tests: `test-support` depends on it, so they would see a second copy of its
-  types. Shared fakes of the ports (a scripted source that replays given values), constant
-  tables, and builders for fixture bytes all live in `test-support`. The same answer holds
-  for a test and its slow or perf sibling: the helper both need lives in `test-support`,
-  or in the crate's `mod testing` when it works over private types. They are files of one
-  crate, so both can see either.
+- A test helper is never copied (a builder, a proptest strategy, an encoder that is a
+  parser's inverse). Where it lives depends on who needs it. If it isn't there yet, report
+  it to the architect, who writes its contract.
+  - **Several crates' tests need it:** the `test-support` crate, imported from there.
+    Shared fakes of the ports (a scripted source that replays given values), constant
+    tables, and builders for fixture bytes live there.
+  - **One crate's tests need it, in more than one file:** that crate's `mod testing`, one
+    helper per file under `src/testing/`. This covers a test and its slow or perf sibling,
+    two unit-test files, and the crate's unit tests together with its `tests/api.rs`. It
+    also covers any helper over the crate's private types, which `test-support` can't
+    name, and the vocabulary crate's colocated tests: `test-support` depends on that
+    crate, so through it they would see a second copy of its types (the compiler says
+    "multiple different versions of crate").
+  - **The shape.** `lib.rs` mounts it with `#[cfg(test)] mod testing;`.
+    `src/testing/mod.rs` holds one `mod <helper>;` and one
+    `pub(crate) use <helper>::<helper>;` per helper, and unit tests import
+    `crate::testing::<helper>`. A `tests/*.rs` file can't see a `#[cfg(test)]` module, so
+    it mounts the one file it needs, `#[path = "../src/testing/<helper>.rs"] mod <helper>;`.
+    A helper used that way names the crate's items as `crate::<Name>`, never `super::`, and
+    only names `lib.rs` exports: in the unit tests that path is the crate's own, and in
+    `tests/api.rs` it is that file's `use <crate>::{...}` line, which must import each one.
+    So the black-box suite still reaches nothing but the public API.
+  - **One helper per file is what keeps this free of `#[allow]`.** A `tests/` file that
+    mounts a file holding a helper it doesn't use fails clippy as dead code.
 - **Three suites, told apart by where a test lives.** A test goes in the suite its pass
   depends on:
   - **normal**: `<fn_name>_tests.rs` (`mod tests`) and `tests/*.rs`. The result is the same

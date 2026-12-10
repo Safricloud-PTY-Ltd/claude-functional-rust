@@ -75,7 +75,7 @@ questions, and the pick between its three designs.
   `npm install -g @openai/codex`, then `codex login` with the owner's ChatGPT account
   (`codex login status` should say "Logged in using ChatGPT")
 - Check (format + lint + tests + doc tests + supply chain + unused deps + no stubs + crate
-  purity): `cargo xtask check`
+  purity + no `matches!` outside tests): `cargo xtask check`
 - One crate's tests (the normal suite): `cargo nextest run -p <crate>`
 - Slow tests (`<name>_slow_tests.rs`, `tests/<name>_slow.rs`: they wait on the real clock or
   are long by nature; CI runs them inside coverage, never `cargo xtask check` or the
