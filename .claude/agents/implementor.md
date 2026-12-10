@@ -51,8 +51,10 @@ sections are the rules you are checked against.
   NEEDS report; that's how the architect gets to reuse or generalise instead of letting the
   codebase grow duplicates.
 - You create no files and edit no `Cargo.toml`. You edit only a file that carries a `@stub`
-  tagged with your item number, or one you already hold. A crate you want to depend on is a
-  NEEDS report. A write guard enforces this; a denial is information for
+  tagged with your item number, or one you already hold. You never edit a `lib.rs` or a
+  `mod.rs`, whatever it carries: those are the architect's, and a change you need there is
+  a NEEDS report. A `types.rs` is open to you when it carries your stub, for a constructor
+  or a trait impl. A crate you want to depend on is a NEEDS report. A write guard enforces this; a denial is information for
   your report, not an obstacle to route around.
 - You don't edit tests. A test that contradicts the contract is a `BLOCKED` report with the
   line numbers and your reading of the doc comment.

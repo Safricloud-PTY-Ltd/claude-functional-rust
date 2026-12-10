@@ -435,14 +435,24 @@ around it. Outside the repo you may write only in the scratch folder your brief 
 The git guard asks git which files the command would stage or commit, staged ones included,
 and refuses unless every one of them is in your territory. Naming paths on `commit` keeps
 other architects' staged files out of your commit. Name each file literally: the guard
-refuses directories, git pathspec patterns (`*`, `:/`), and any word bash would rewrite after
-the check (`$VAR`, even inside double quotes, globs, `{a,b}`, a leading `~`), so put the
-message in single quotes. `git commit -- <files>` commits only tracked files, so `git add` a
-new file first. The guard lets nothing else through: no switching, `restore`, `stash`,
-`reset` or `push`, and no git behind `xargs`, `env`, `bash -c` or a `$(...)`. `gh` is
-read-only for you (`pr view`, `pr diff`, `pr checks`, `issue view`, `run view`, GET-only
-`gh api`); anything that changes GitHub is the orchestrator's. Undo a deliberate-break check
-with Edit, not `git checkout`.
+refuses directories and git pathspec patterns (`*`, `:/`). `git commit -- <files>` commits
+only tracked files, so `git add` a new file first. The guard lets nothing else through: no
+switching, `restore`, `stash`, `reset` or `push`, and no git behind `xargs`, `env`,
+`bash -c` or a `$(...)`. Undo a deliberate-break check with Edit, not `git checkout`.
+
+In every git and gh command, read-only ones included, write each word out: the guard
+refuses any word bash would rewrite after the check (`$VAR`, even inside double quotes,
+globs, `{a,b}`, a leading `~`). So put a commit message in single quotes, and quote a glob
+meant for git (`git ls-files 'crates/*/src'`). Run `git` and `gh` by those names, never by
+a path. A read verb may not write: no `--output` on `diff`, `log` or `show`, no
+`git grep -O`, and `git archive` only to a pipe (`git archive HEAD | tar -x -C <dir>`).
+
+`gh` is read-only for you: reads by their own names (`pr view`, `pr diff`, `pr checks`,
+`issue view`, `issue list`, `run view`, `project item-list`), help (`gh help <command>`, or
+`gh <command> --help` with nothing after it), and `gh api <endpoint>` as a plain GET. Put
+flags after the subcommand, and no variable in front (`GH_REPO=… gh`). `--web` is refused,
+and so is anything that changes GitHub: that is the orchestrator's, and so is requesting a
+review round (`request-review.sh`). PowerShell is refused to every sub-agent; use Bash.
 
 **Locks.** Release each verified brief's locks by owner, with
 `.claude/scripts/release-locks.sh <agent id>`, as above. When none of your briefs is

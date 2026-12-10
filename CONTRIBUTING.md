@@ -713,6 +713,22 @@ them, and the port of both into this kit.
 - **Never put a placeholder in a replace script's replacement.** A "test" replacement
   matched and wrote the literal placeholder into an agent file. Use the Edit tool for a
   block, and search for placeholders before every commit.
+- **The hooks are live for every running agent the moment a file is saved.** Change a hook
+  in a scratch copy of `.claude/hooks/`, run the tests there, and copy the files in only on
+  a full pass, a file that another one loads first. A half-written policy blocks every
+  sub-agent's shell until it is fixed.
+- **A guard that fails blocks the call** (`onFailure: "block"`, Claude Code 2.1.295 or
+  later). So both guard scripts let the main session through on bash and grep alone,
+  before node runs, and a broken policy can't lock the session out of its own shell and
+  editor. Keep that path free of node, and keep its test.
+- **A rule that reads a command's words holds only if bash runs those words.** The git
+  guard refuses any word bash would rewrite (`$VAR`, a glob, braces, a leading `~`) in a
+  git or gh command, and any blank bash doesn't split on (a no-break space, a carriage
+  return) outside quotes. A new rule about an option or an argument relies on both.
+- **Don't judge how a write might be spelled; match the shapes that read.** The gh rules
+  were a list of exceptions until a repeated flag (`--help --help=false`) and a flag
+  cluster (`-iXDELETE`) went round them. They now match gh's own command tree by position
+  (`gh-policy.cjs`), and a command the tree doesn't know is refused.
 
 ### Windows
 

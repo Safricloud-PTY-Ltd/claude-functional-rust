@@ -40,7 +40,11 @@ yours to fix.
 - Git is read-only for you: `status`, `diff`, `log`, `show`, `grep`, `blame`, `ls-files`,
   `rev-parse`. Never `add`, `commit`, `stash`, `restore`, `checkout`, `switch`, `reset`,
   `clean`, `rebase` or `push`. In a shared checkout, a reverted file is somebody else's
-  lost work.
+  lost work. A read verb that writes is not a read: no `--output` on `diff`, `log` or
+  `show`, no `git grep -O`, no `git archive -o`.
+- `gh` is read-only too: views, lists, diffs, checks, help, and `gh api` GET requests.
+  Nothing that changes GitHub, opens a browser (`--web`) or prints the token. Never run
+  `.claude/scripts/request-review.sh`: requesting a review round is the main session's.
 - Never run `cargo fmt --all`, which rewrites everyone's files. Never run `cargo clean`,
   which pulls `target/` out from under every running build. Never run `cargo xtask check`,
   a workspace-wide test run or a release build. Use the narrow commands your brief or the
@@ -76,7 +80,10 @@ tree and undoes anything outside your brief, so a stray edit only costs a round 
 - **Implementor:** you may write only the existing files on your `Write:` line, the ones
   that carry (or carried, before your edit removed it) a `// @stub` tagged with your item
   number. You may keep editing such a file to fix its clippy findings once the marker is
-  gone. You never touch a test, create a file, or edit a `Cargo.toml`. You
+  gone. You never touch a test, create a file, or edit a `Cargo.toml`. You never edit a
+  `lib.rs` or a `mod.rs`, whatever marker it carries: those are the architect's, and a
+  change you need there is a NEEDS. A `types.rs` is yours only when it carries your stub,
+  for a constructor or a trait impl. You
   declare no function, not even a private one: a function you want named is a NEEDS.
 - **Validate after every edit,** with your brief's own commands: `rustfmt --check
   --edition 2024 <your file>`, the crate's clippy, and your tests. That replaces the

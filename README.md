@@ -115,15 +115,25 @@ Hooks in [.claude/hooks/](.claude/hooks/) enforce what prose can't:
 
 - **Write guard.** An architect writes only inside its territory. A test-writer writes only
   `<fn>_tests.rs` beside an existing contract, or `tests/*.rs`. An implementor edits only
-  files carrying an `@stub` marker, and creates none. A designer writes only inside its
-  effort's `design/` folder. Every file has at most one owner per phase.
-- **Git guard.** Sub-agents get read-only git and read-only `gh`. A nested architect may also `git add` and
-  `git commit` explicit paths, but only after the guard has asked git which files the command
-  would touch and checked each one against the architect's territory.
+  files carrying an `@stub` marker, never a `lib.rs` or a `mod.rs`, and creates none. A
+  designer writes only inside its effort's `design/` folder, as a sub-agent or as a session
+  started with `claude --agent designer`. Every file has at most one owner per phase. It
+  judges Edit, Write and NotebookEdit.
+- **Git guard.** Sub-agents get read-only git and read-only `gh`, each run by its bare name
+  with every word written out: read verbs without the options that write a file or start a
+  program, `gh` reads matched against gh's own command tree, and `gh api` as a plain GET.
+  A nested architect may also `git add` and `git commit` explicit paths, but only after the
+  guard has asked git which files the command would touch and checked each one against the
+  architect's territory. Requesting a review round is the main session's. It judges Bash
+  and Monitor, and refuses PowerShell to every sub-agent, since nothing here can read it.
 - **Post-edit check.** After every edit of a `.rs` file: rustfmt on the file, clippy on its
   crate with warnings as errors, and the file's own tests.
 
-An agent that strays is stopped by the harness rather than caught in review.
+An agent that strays is stopped by the harness rather than caught in review. Both guards
+are set to block when they fail (`onFailure: "block"` in `.claude/settings.json`), which
+needs Claude Code 2.1.295 or later: on an older version a guard that times out or can't
+start lets the call through. The guards fence mistakes by cooperative agents. They are not a
+sandbox: a sub-agent's shell can still write a file, and `node -e` can run anything.
 
 ## The standards
 
