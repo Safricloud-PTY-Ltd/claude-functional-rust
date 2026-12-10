@@ -58,10 +58,15 @@ cargo-nextest, proptest, clippy, cargo-deny. Default branch: `main`.
     `CLAUDE_REVIEW_MODEL`, `_EFFORT`.
   - Every Claude sub-agent: `CLAUDE_CODE_SUBAGENT_MODEL`.
   - `CODEX_ALLOWED_MODELS`, comma-separated: the only Codex models the scripts will start.
-    Effort is any level the model offers; Codex refuses an unknown one itself. Speed is
+    The scripts name no model of their own: with a role's `_MODEL` or this list unset, or a
+    model outside it, they stop before anything runs and say which setting.
+    Effort is any level the model offers (`codex debug models` lists them); Codex refuses an
+    unknown one itself. Speed is
     `base`, `fast` or `ultrafast`, sent as Codex's service tier (none, `priority`,
-    `ultrafast`). `fast` is about twice as quick and uses more of the ChatGPT allowance.
-    Codex takes an unknown tier silently, so the scripts refuse any other word.
+    `ultrafast`). `fast` is quicker and uses more of the ChatGPT allowance.
+    Codex only warns about an unknown tier and drops it, so the scripts refuse any other word.
+  - Every Codex run the scripts start passes `-c features.multi_agent_v2=true`, so it may
+    spawn its own Codex sub-agents.
 
 With auto-merge on and no reviewer, the loop runs from the ask to the deploy with one stop:
 the questions. An ask with UI in it has two more before that, both the designer's: its
@@ -75,7 +80,7 @@ questions, and the pick between its three designs.
   `npm install -g @openai/codex`, then `codex login` with the owner's ChatGPT account
   (`codex login status` should say "Logged in using ChatGPT")
 - Check (format + lint + tests + doc tests + supply chain + unused deps + no stubs + crate
-  purity): `cargo xtask check`
+  purity + no `matches!` outside tests): `cargo xtask check`
 - One crate's tests (the normal suite): `cargo nextest run -p <crate>`
 - Slow tests (`<name>_slow_tests.rs`, `tests/<name>_slow.rs`: they wait on the real clock or
   are long by nature; CI runs them inside coverage, never `cargo xtask check` or the
@@ -88,12 +93,15 @@ questions, and the pick between its three designs.
 - Build: `cargo build --release`
 - Coverage (the normal and slow suites; CI runs it with a floor):
   `cargo llvm-cov nextest --workspace --profile ci`
-- The hooks' own tests: `node --test ".claude/hooks/*.test.cjs"`
+- The hooks' own tests: `node --test ".claude/hooks/*.test.cjs"`; with the skills' too:
+  `node --test ".claude/hooks/*.test.cjs" ".claude/skills/*/*.test.cjs"`
 - Deploy: `<how it deploys, and how to see whether it worked; or "none: a contribution is
   finished when it is merged and main is green">`
 
 Until the scaffold is installed (no root `Cargo.toml`), none of these exist yet. The first
-effort installs it: the `project-scaffold` skill.
+effort installs it: the `project-scaffold` skill, whose
+`node .claude/skills/project-scaffold/bootstrap.cjs` copies the workspace and runs the
+Install line above.
 
 ## Who does what
 
@@ -113,8 +121,10 @@ Five agents, defined in `.claude/agents/`:
   or architecture decision, or something only that person can do), or both.
 - **designer** works before the plan on any ask that adds or reshapes something a user
   sees. It asks questions that narrow the direction, publishes three options as shareable
-  Artifact pages, and writes up the one the owner picks as a spec. It writes only in the
-  effort's `design/` folder, never product code. The main session spawns it and carries its
+  Artifact pages, each looked at rendered (the `design-preview` skill) before its link goes
+  out, and writes up the one the owner picks as a spec. It writes only in the effort's
+  `design/` folder, never product code, and its shell runs only the render script. The main
+  session spawns it and carries its
   questions and the pick to the owner; `claude --agent designer` runs one alone.
 - **architect** owns the shape of the code in its workstream. It restates the ask, reviews,
   plans, writes every contract, dispatches the other two a phase at a time, verifies and
@@ -133,8 +143,11 @@ code-standards skill and the same role file in `.claude/agents/`.
 Everyone works in this checkout on the one branch, at the same time. There are no
 worktrees. Parallel agents never share a file. Sub-agents edit, architects commit their own
 paths, and the orchestrator does every other git operation. Hooks in `.claude/hooks/`
-enforce who may write which files (territories included), block every other state-changing
-git command for sub-agents, and run rustfmt, clippy and the related tests after every edit.
+enforce who may write which files (territories included), hold each sub-agent's git and gh
+to reading, hold the designer's shell to the render script and the test-writer's and
+implementor's to an allowlist of validation and read commands, refuse PowerShell to every
+sub-agent, and run rustfmt, clippy and the related tests after every edit. They fence the
+tools, not the code a test or a build script runs, which can still write files.
 They don't see Codex. For a Codex brief, `run-brief.sh` takes the file locks and lists every
 path the run touched, `AGENTS.md` states the rules, and the architect checks the result.
 The full workflows live in the agent files.

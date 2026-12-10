@@ -31,6 +31,7 @@ is only the starting point.
 | No unused dependencies | `cargo machete` |
 | Licences, advisories, yanked crates, unknown registries | `cargo deny check` (`deny.toml`) |
 | No stub reaches `main` | `cargo xtask check`, step `no-stubs` |
+| No `matches!` outside tests (over an owned enum it hides a wildcard arm) | `cargo xtask check`, step `no-matches-macro` |
 | Tests red before green; properties | `cargo nextest`, `proptest`; the loop itself |
 | A test that depends on the clock or the machine can't refuse a push: slow tests run in CI only, perf tests by hand only | the profiles in `.config/nextest.toml` (`default`, `slow`, `perf`, `ci`); the `test` step of `cargo xtask check`, which passes the normal suite's filter itself |
 | Line coverage floor, over the normal and slow suites | CI job `coverage`: `cargo llvm-cov nextest --profile ci --fail-under-lines` |
@@ -45,22 +46,38 @@ is only the starting point.
 This is a copy, not code, so the main session does it directly, with no loop (the
 orchestrator's **Installing the scaffold**). Do it on a `chore/<yyyy-mm-dd>-scaffold` branch.
 
-1. Copy everything in `assets/` to the repo root, preserving paths (dot-directories
-   included: `cp -r .claude/skills/project-scaffold/assets/. .`). Then rename `gitignore` to
-   `.gitignore` and `gitattributes` to `.gitattributes`. They ship undotted because npm strips
-   a dotted `.gitignore` out of every tarball it builds, so the dotted name would never
-   survive `npx`. Where the repo already has either file, merge the lines in instead.
-2. Install the toolchain once per machine and enable the hook once per clone:
+1. Run the bootstrap script from the repo root:
 
    ```bash
-   rustup install                                # installs the toolchain pinned in rust-toolchain.toml
-   cargo install --locked cargo-nextest cargo-deny cargo-machete cargo-llvm-cov
-   git config core.hooksPath .githooks
+   node .claude/skills/project-scaffold/bootstrap.cjs
    ```
 
-   `cargo-mutants` is optional, for mutation testing by hand.
+   It does what this step and the next used to be by hand, and it is what CI runs, so the
+   two can't drift apart:
+   - It checks before it writes. The directory must be the top of a git repository, or
+     outside one (it then runs `git init`): the pre-push hook and the check's `git grep`
+     steps need the workspace at the repository's root. A file that already exists stops
+     the run with every clash listed and nothing written; `--overwrite` replaces them.
+   - It copies everything in `assets/` to the root. `gitignore` and `gitattributes` land as
+     `.gitignore` and `.gitattributes`: they ship undotted because npm strips a dotted
+     `.gitignore` out of every tarball it builds, so the dotted name would never survive
+     `npx`. Where the repo already has either file, it keeps yours and adds the lines it
+     lacks.
+   - It makes `.githooks/pre-push` executable and runs `git config core.hooksPath .githooks`.
+     Git skips a hook that isn't executable and prints only a hint.
+   - It installs the toolchain: `rustup install`, which installs what `rust-toolchain.toml`
+     pins, then the tools listed in `toolchain.json` beside the script:
+
+     ```bash
+     cargo install --locked cargo-nextest cargo-deny cargo-machete cargo-llvm-cov
+     ```
+
+     `--no-install` skips both, for a machine that has them. `cargo-mutants` is optional,
+     for mutation testing by hand, and is never installed for you. A test holds this line,
+     `CLAUDE.md`'s and the scaffold's `ci.yml` to `toolchain.json`.
+2. On another clone later, only the hook needs enabling: `git config core.hooksPath .githooks`.
 3. Commit the copied files, then run `cargo xtask check`. The `no-stubs` step searches with
-   `git grep`, so it needs a git repository. All eight steps pass on the starter tree. If one
+   `git grep`, so it needs a git repository. All nine steps pass on the starter tree. If one
    fails here, the environment differs from the validated one: fix the environment before
    touching the configs.
 4. Fill in `CLAUDE.md`'s placeholders with the owner: the project paragraph, the settings,
@@ -106,8 +123,26 @@ contribution turns it back on.
   step is what stops one from merging. Its search is line-anchored (`^[[:space:]]*stub!\(`), so
   a string or a doc that mentions the macro doesn't match. It searches untracked files too
   (`--untracked`; ignored files stay out), since a new contract file is untracked mid-phase. It
+  passes `--no-recurse-submodules` because git refuses `--untracked` together with submodule
+  recursion. Under a user's `submodule.recurse=true` the search would otherwise exit 128 and
+  fail every run with no stub in the tree (claude-functional-rust#35). The `no-matches-macro`
+  step carries the flag for the same reason. It
   skips `crates/shared`, which defines and tests the macro, and `.claude`, where this skill's
   template copy of `crates/shared` lives.
+- **`matches!` is refused outside tests.** The `no-matches-macro` step fails on any line of a
+  `.rs` file outside `.claude` that calls the macro, unless the file is a test file (its name
+  ends `_tests.rs`, or a directory in its path is named `tests`) or the line is a `//` comment,
+  doc lines included. It is one `git grep` with two patterns, a call
+  (`(^|[^[:alnum:]_])matches[[:space:]]*!`) `--and --not` a comment line (`^[[:space:]]*//`).
+  So `assert_matches!` doesn't match, and the step's own source, which spells the pattern with
+  a bracket after `matches`, doesn't match itself. A text search can't tell whose enum a line
+  matches, so the gate is wider than the rule on purpose (code-standards, Types). A call
+  followed by a trailing comment still counts. A mention inside a string or a `/* */` block
+  fails the step: reword the line. Test helpers under `src/testing/` are not exempt; they
+  build values and don't assert. The root manifest allows `clippy::match_like_matches_macro`,
+  which would otherwise ask for the macro back. Clippy's own `disallowed-macros` was
+  measured downstream and not used: at clippy 0.1.98 it also fires inside `#[cfg(test)]`
+  modules and on `assert!(matches!(…))`.
 - **Tests are exempt from the no-panic lints** through the `allow-*-in-tests` keys in
   `clippy.toml`; panicking is how a test fails. The keys cover `#[test]` functions only, not
   helpers in test files.
@@ -219,6 +254,30 @@ when someone copies it. What each change needs, by the date it landed here:
   to copy: they live in `.claude/`, `CLAUDE.md` and `CONTRIBUTING.md`. `--force` overwrites
   those last two, so carry your own settings and gotchas over, and add the **Project** line
   to your settings.
+- **2026-12-10, a lock file that fails the check, and five root files.** `--force` brings
+  the stricter guards, the Codex scripts and this folder's new `assets/`; the root files
+  below are yours to copy, merging where the project has changed a file. To see what
+  differs, diff a root file against its copy: `diff Cargo.toml
+  .claude/skills/project-scaffold/assets/Cargo.toml`.
+  1. `Cargo.lock`: run `cargo update -p serde_json` and `cargo update -p serde`, then
+     `cargo deny check`. serde_json 1.0.151, which the scaffold shipped, has three RustSec
+     advisories, and serde_core 1.0.229 is yanked, so the check's `deny` step fails without
+     this, whatever your own code does (claude-functional-rust#42).
+  2. `xtask/`: copy the whole crate. `no-stubs` passes `--no-recurse-submodules`, there is a
+     ninth step, `no-matches-macro`, and the tests share helpers under `xtask/src/testing/`.
+     Before the ninth step can pass, rewrite each `matches!` outside your test files
+     (code-standards, Types, has the shapes): `git grep -n -E 'matches[[:space:]]*!' -- '*.rs'`
+     lists them.
+  3. `Cargo.toml`: under `[workspace.lints.clippy]`, `match_like_matches_macro = "allow"`.
+  4. `.cargo/config.toml`: the `xtask` alias gains `--target-dir target/xtask`. Without it,
+     once another crate enables more features of a dependency xtask shares, the check fails
+     on Windows trying to relink its own running binary.
+  5. `.github/workflows/ci.yml`: the coverage step's `LLVM_PROFILE_FILE_NAME` and the two
+     `df` steps. Without the first, the job's disk use grows with the number of tests.
+  6. `.githooks/pre-push`: make it executable, `chmod +x .githooks/pre-push` and
+     `git update-index --chmod=+x .githooks/pre-push`. Off Windows, git has been skipping it.
+
+  Then run `cargo xtask check`.
 
 ## Versions
 
@@ -239,6 +298,28 @@ repository (read-only git, every other verb, hidden git, and the architect's `ad
 `commit` with own, sibling and reserve files). One VS Code extension session there was seen
 not to run project hooks at all, so don't take a quiet guard in that session as proof it
 allowed something; test a hook with hand-built input.
+
+On 2026-12-10 (Windows 11, cargo 1.98.1, cargo-nextest 0.9.145, cargo-deny 0.20.2,
+cargo-machete 0.9.2, cargo-llvm-cov 0.9.1, git 2.49.0) the check gained its ninth step and
+the lock was renewed:
+
+- With the lock as shipped until then, `cargo deny check advisories` failed on
+  RUSTSEC-2026-0649, -0650 and -0659 (serde_json 1.0.151), and after that bump on a yanked
+  serde_core 1.0.229. With serde_json 1.0.157 and serde, serde_core and serde_derive 1.0.230
+  it passed.
+- A project built with the installer and `bootstrap.cjs --no-install`, then committed,
+  passed `cargo xtask check`, all nine steps. So did a scratch install of the same files
+  under `submodule.recurse=true`, where `no-stubs` had failed before with git's exit 128.
+- In that scratch install, a `matches!` line planted in an untracked file under
+  `crates/shared/src/` failed exactly `no-matches-macro`, and a `stub!` line planted under
+  `xtask/src/` exactly `no-stubs`.
+- Coverage with the default profile name left 184 raw profiles (9.6 MB) for 175 tests; with
+  `LLVM_PROFILE_FILE_NAME='coverage-%9m.profraw'`, 24 (0.6 MB), and the same 100% lines.
+- With the `xtask` alias building into `target/xtask`, the check passed. The failure the
+  alias is there to prevent was measured in a downstream project, not here.
+- Not run here: any of it on Linux or macOS, which `.github/workflows/scaffold.yml` in the
+  kit's own repository now does on every change to the scaffold and weekly, and the
+  bootstrap script's install step.
 
 The three test suites were added on 2026-11-10, after the sister TypeScript kit, where one
 slow UI test had refused three pushes in a row under the suite's own load. Measured in one
@@ -286,12 +367,15 @@ this section.
 ## Files
 
 ```
+bootstrap.cjs                builds a project from assets/: the procedure for a new repository, as one command
+bootstrap.test.cjs           its tests, and the ones that hold every list of tools to toolchain.json
+toolchain.json               the cargo tools a project installs
 assets/
   Cargo.toml                 workspace members, [workspace.lints], [workspace.dependencies], dev profile
   Cargo.lock                 the validated versions
   rust-toolchain.toml        pinned channel and components
   rustfmt.toml  clippy.toml  deny.toml
-  .cargo/config.toml         the `cargo xtask` alias
+  .cargo/config.toml         the `cargo xtask` alias, which builds xtask into target/xtask
   .cargo/mutants.toml        cargo-mutants runs through nextest, so on the normal suite
   .config/nextest.toml       nextest profiles: default (the normal suite), slow, perf, ci (normal + slow)
   gitattributes              copied to the root as .gitattributes; LF everywhere, since bash hooks break on CRLF
@@ -300,5 +384,5 @@ assets/
   .github/dependabot.yml     weekly, grouped: cargo and actions
   .github/workflows/ci.yml   check on Linux and Windows; coverage floor, which runs the slow suite; never the perf suite
   crates/shared/             stub!
-  xtask/                     cargo xtask check: fmt, clippy, test (the normal suite), doctest, deny, machete, no-stubs, purity
+  xtask/                     cargo xtask check: fmt, clippy, test (the normal suite), doctest, deny, machete, no-stubs, purity, no-matches-macro
 ```

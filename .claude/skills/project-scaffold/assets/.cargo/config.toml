@@ -1,2 +1,8 @@
 [alias]
-xtask = "run --quiet --package xtask --"
+# xtask builds into its own target directory. `cargo xtask check` runs
+# `cargo nextest run --workspace`, whose build unifies features across every workspace crate.
+# Once another crate enables more features of a dependency xtask shares, that build relinks
+# target/debug/xtask.exe, which on Windows is the running check: "failed to remove file ...
+# Access is denied (os error 5)", on every run. A second directory costs one small extra build
+# of xtask's own dependencies (claude-functional-rust#13).
+xtask = "run --quiet --package xtask --target-dir target/xtask --"

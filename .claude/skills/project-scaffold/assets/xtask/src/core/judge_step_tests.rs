@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 
 use super::judge_step;
+use crate::testing::metadata_json;
 use crate::types::{Captured, CommandLine, Expectation, SpawnFailed, Step, StepOutcome, Verdict};
 
 /// A pure workspace: two core crates, the second depending on the first.
@@ -528,6 +529,35 @@ fn fails_under_pure_core_crates_with_the_output_when_the_exit_code_is_not_zero()
 }
 
 #[test]
+fn fails_under_pure_core_crates_with_the_output_when_there_is_no_exit_code() {
+    let step = Step {
+        name: "purity".to_owned(),
+        command_line: CommandLine {
+            program: "cargo".to_owned(),
+            args: vec!["metadata".to_owned()],
+        },
+        expectation: Expectation::PureCoreCrates,
+    };
+
+    assert_eq!(
+        judge_step(
+            &step,
+            Ok(Captured {
+                exit_code: None,
+                stdout: PURE_METADATA.to_owned(),
+                stderr: "killed\n".to_owned(),
+            })
+        ),
+        StepOutcome {
+            name: "purity".to_owned(),
+            verdict: Verdict::Failed {
+                detail: format!("{PURE_METADATA}\nkilled"),
+            },
+        }
+    );
+}
+
+#[test]
 fn fails_under_pure_core_crates_with_the_metadata_error_text_when_stdout_is_not_valid_json() {
     let step = Step {
         name: "purity".to_owned(),
@@ -668,6 +698,28 @@ proptest! {
 
         prop_assert_eq!(
             judge_step(&step, Ok(Captured { exit_code, stdout, stderr: String::new() })).name,
+            "purity"
+        );
+    }
+
+    /// `".*"` above almost never draws a `packages` array of objects, so this one draws
+    /// metadata-shaped JSON to reach the parser's every branch and the violation search.
+    #[test]
+    fn judges_metadata_shaped_stdout_under_pure_core_crates_without_panicking(
+        stdout in metadata_json(),
+    ) {
+        let step = Step {
+            name: "purity".to_owned(),
+            command_line: CommandLine {
+                program: "cargo".to_owned(),
+                args: vec!["metadata".to_owned()],
+            },
+            expectation: Expectation::PureCoreCrates,
+        };
+
+        prop_assert_eq!(
+            judge_step(&step, Ok(Captured { exit_code: Some(0), stdout, stderr: String::new() }))
+                .name,
             "purity"
         );
     }

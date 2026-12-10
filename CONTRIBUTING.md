@@ -14,6 +14,11 @@ It still grows, because cargo never deletes stale build variants. So:
   building: it pulls files out from under them.
 - **Coverage builds are temporary.** `cargo llvm-cov` keeps its own copy in
   `target/llvm-cov-target`. Run `cargo llvm-cov clean --workspace` when you're done measuring.
+- **A coverage run writes one raw profile per test by default**, because nextest runs each
+  test in its own process. At about 10,000 tests that was 15 GB in one project. CI sets
+  `LLVM_PROFILE_FILE_NAME='coverage-%9m.profraw'` on its coverage step, which pools them.
+  cargo-llvm-cov reads the variable from the environment, so a local coverage run needs it
+  set by hand: `LLVM_PROFILE_FILE_NAME='coverage-%9m.profraw' cargo llvm-cov nextest …`.
 - **Scratch builds.** An agent that builds in a scratch copy of the workspace uses one target
   directory for its whole workstream, never one per sub-agent, sets `CARGO_INCREMENTAL=0`
   there, and deletes the copy and its target when the phase ends.
@@ -35,8 +40,13 @@ written with the Write tool. `<scratch>` is your scratch folder: under an orches
 `scratch` line of your territory file, the only place outside the repo the write guard lets
 you write; as the main session, your own folder in the session scratchpad. It needs a `Write:` line of bare repo-relative paths (or `none`):
 the test file for a T brief; for an I brief every file carrying a stub tagged with its item.
-Prose goes on the next line; any word without a `/` exits 64. The script adds the role
-header. Every T brief says "import builders and strategies from test-support; one another
+Prose goes on the next line; any word without a `/` exits 64. No hook sees Codex, so the
+script holds that line to the role's write rule, as the write guard would hold a Claude
+sub-agent: a T brief names `<name>_tests.rs` beside an existing contract or
+`<crate>/tests/*.rs`; an I brief names existing `.rs` files under a crate's `src/` that carry
+a `@stub`, never a `lib.rs`, a `mod.rs` or a test. Anything else exits 64 before Codex
+starts, with the path and the reason. A change to `lib.rs` or `mod.rs` is yours to make. The
+script adds the role header. Every T brief says "import builders and strategies from test-support; one another
 test file would want is a Clarify, never a copy".
 
 ### 2. Run it
@@ -51,24 +61,37 @@ brief, at most three at once. Never chain a run with anything else in one comman
 Codex command asks the owner for approval even in bypass-permissions mode. Codex gets
 `workspace-write` with your PATH and no network. Model, effort and speed come from the role's
 settings (`CODEX_TEST_WRITER_*`, `CODEX_IMPLEMENTOR_*`: **Models** in `CLAUDE.md`); the
-optional effort argument overrides the effort for one brief. A model outside
-`CODEX_ALLOWED_MODELS`, or a speed other than `base`, `fast` (service tier `priority`) or
-`ultrafast`, exits 64 before anything runs. Beside the brief the script writes `.prompt`, `.out`
+optional effort argument overrides the effort for one brief. The script names no model of
+its own: a role with no `_MODEL` set, no `CODEX_ALLOWED_MODELS`, a model outside that list,
+or a speed other than `base`, `fast` (service tier `priority`) or
+`ultrafast`, exits 64 before anything runs, and the message names the setting. The summary
+line names the model the run was given. Every run passes
+`-c features.multi_agent_v2=true`, so a Codex session may spawn its own Codex sub-agents;
+they work in the same checkout, so what they change shows in the same touched list. Beside
+the brief the script writes `.prompt`, `.out`
 (full log), `.report` (last message), `.touched`, `.stray` and, last, `.exit` (plus its own
-`.allowed`, `.before` and `.after`); its header lists the exit codes.
+`.allowed`, `.before` and `.after`); its header lists the exit codes. When Codex itself
+fails, the summary carries the last lines of its log, which usually say why.
 
-Wait on your own runs with `wait-briefs.sh`, not on the background-task notice, in a Bash
-call with `timeout: 600000`:
+Wait on your own runs with `wait-briefs.sh`, not on the background-task notice:
 
 ```bash
 .claude/codex/wait-briefs.sh <scratch>/codex/T-app-5.3.brief <scratch>/codex/T-app-5.4.brief
 ```
 
+It waits 160 seconds, and that is the limit, not a default to raise: a sub-agent's
+foreground Bash call is moved to the background after 180 seconds whatever its `timeout`
+parameter says (measured 2026-11-10: a 220-second loop with `timeout: 600000` was moved at
+180), and a wait that is moved there ends your turn with runs still out. Bound any other
+long wait the same way, `timeout 170 <command>`, and call it again on exit 124.
+
 It prints one line per brief and exits 0 when every run has written its `.exit`, 3 when its
-540-second limit came first (call it again), and 4 when a run died: no `.exit`, and the
-process in its `.pid` is gone, so its background task was killed. A dead run's touched list
-was never written and its `codex-<id>` locks are still held: read its `.out` and
-`git status` before anything else. A mistyped brief path writes no `.exit` and no `.pid`, so
+limit came first (call it again), and 4 when a run died: no `.exit`, and the
+process in its `.pid` is gone, so its background task was killed. A dead run never listed
+what it touched, so the wait does it then (`run-brief.sh --audit`): it compares the tree
+with the run's own snapshot and prints the touched and stray lists, which also take in
+anything changed since the run died. Its `codex-<id>` locks are still held: read its `.out`
+and that list before anything else. A mistyped brief path writes no `.exit` and no `.pid`, so
 it shows as dead after 30 seconds; read the run's own output. Delete a brief's old `.exit` in
 the foreground before relaunching it. Never end your turn while a run is out. Keep commits
 and dispatches in separate Bash calls.
@@ -154,8 +177,9 @@ PR plus one. Request a round with the script, one Bash call per reviewer:
 It takes minutes, so run it with `run_in_background: true`. With PR reviewer `both`, start
 both reviewers at once, one call each, and wait for both. The script:
 
-- refuses a Codex model outside `CODEX_ALLOWED_MODELS` or an unknown speed, before anything
-  else (exit 64);
+- refuses a Codex review with no `CODEX_REVIEW_MODEL`, no `CODEX_ALLOWED_MODELS` or a model
+  outside that list, and an unknown speed, before anything else (exit 64). It names no
+  Codex model of its own; the Claude reviewer defaults to `opus`, Claude Code's own alias;
 - counts the reviewer's markers and stops at 9 (exit 3);
 - checks that the checkout it lives in is exactly the PR's head with a clean tree, since the
   reviewer reads that checkout: commit everything and push first;
@@ -370,15 +394,51 @@ tasks this effort adopted, or which parent it gave each.
 literally into the next command, one lookup and one use, so each call shows what it acted
 on. Text with quotes or newlines (an issue body) goes in a scratch file and `--body-file`.
 
-- **Find the board.** It is the open project linked to this repository:
-  `gh api graphql -f query='query { repository(owner: "<o>", name: "<r>") { projectsV2(first: 20) { nodes { number title url closed id } } } }'`.
-  With none, create one named after the repository and link it:
-  `gh project create --owner <o> --title '<r>' --format json`, then
-  `gh project link <number> --owner <o> --repo <o>/<r>`. A project shows in that query only
-  after it is linked. With more than one open, stop and ask the owner which, and write the
-  number into the plan's **Board** section so no later step asks again. The choice lasts
-  the effort; the owner makes it last by unlinking the others (`gh project unlink`). Never
-  match a project by its title: titles aren't unique in an organisation.
+- **Find the board.** It is the open project linked to this repository. The board is
+  linked when the **link check** below says so, never on a command's word: an issue or a
+  PR goes onto a project whether or not it is linked, so a missed link fails silently.
+  1. **Linked ones.** Run the link check's query and take its nodes with `closed: false`.
+     A closed project stays linked and stays in the list, so it never counts. With one,
+     that is the board. With more than one, stop and ask the owner which. With none, go on.
+  2. **An orphan.** A project an earlier effort created whose link never landed (the
+     session stopped between the two calls) is the one to link, not a reason for a second
+     project. List the owner's projects:
+     `gh api graphql -f query='query { repositoryOwner(login: "<o>") { ... on ProjectV2Owner { projectsV2(first: 100) { totalCount nodes { number title closed shortDescription repositories(first: 1) { totalCount } } } } } }'`
+     (one query for an organisation or a user). Of the open ones linked to no repository
+     (`repositories.totalCount` 0): exactly one whose `shortDescription` is
+     `Board for <o>/<r>` is this repository's, so link it and run the link check. With none
+     stamped, one titled exactly `<r>` may be an orphan from before the stamp, or the
+     owner's own: ask the owner whether to adopt it (by number) or start a new board. Two
+     or more stamped ones go to the owner the same way, all named. A title alone never
+     adopts a project: titles aren't unique. The owner retires a board by closing it or
+     clearing its description; one that is only unlinked would be linked again here.
+  3. **Create.** `gh project create --owner <o> --title '<r>' --format json`, then stamp it
+     at once, `gh project edit <number> --owner <o> --description 'Board for <o>/<r>' --format json`,
+     then `gh project link <number> --owner <o> --repo <o>/<r>`, then the link check. Write
+     the new number into the plan even if a later step fails.
+
+  A board the owner names by number is read first, since the link check lists only linked
+  projects:
+  `gh api graphql -f query='query { repositoryOwner(login: "<o>") { ... on ProjectV2Owner { projectV2(number: <number>) { number closed } } } }'`.
+  `closed: true`, or a `NOT_FOUND` error, stops the effort for the owner. Then run the link
+  check; if the number isn't in it, link it and run the link check again. Write the number
+  into the plan's **Board** section, with `linked: yes (read back #<number>)`, so no later
+  step asks again. The choice lasts the effort; the owner makes it last by unlinking the
+  others (`gh project unlink <number> --owner <o> --repo <o>/<r>`).
+- **The link check.**
+  `gh api graphql -f query='query { repository(owner: "<o>", name: "<r>") { projectsV2(first: 100) { totalCount nodes { number title url closed id } } } }'`.
+  After a link, the board's number must be in it with `closed: false`; if it isn't, stop and
+  give the owner what the link and the query printed. `gh project link` prints nothing on
+  success when its output isn't a terminal, and linking an already-linked project exits 0
+  the same way, so its silence proves nothing: only this query does.
+- **`<o>` is a login, never `@me`.** `gh project link` fails with `--owner @me`: with
+  `--repo <o>/<r>` it says the project "has different owner from '@me'", and with a bare
+  `--repo <r>` it looks for `@me/<r>`. Create the board under the repository's owner,
+  `<o>`, whatever account is logged in.
+- **Paging.** GraphQL refuses `first` above 100 (`EXCESSIVE_PAGINATION`). When a query's
+  `projectsV2` `totalCount` is above the nodes printed, add
+  `pageInfo { endCursor hasNextPage }` beside `nodes`, and run it again with
+  `after: "<endCursor>"` beside `first` until `hasNextPage` is false.
 - **Its ids, once per session.** `gh project field-list <number> --owner <o> --format json`
   gives the Status field (the entry of `.fields` named `Status`), its `id`, and each
   option's `name` and `id` under its `.options`. The project's own `id` is in the query
@@ -485,6 +545,16 @@ board then shows it Done; adding an item that is already on the board; a pull re
 an item; a repository owned by a user, not an organisation; an organisation that forbids
 its members to create projects; and a `Fixes` closing the effort issue at a merge. The
 first time one of those happens, write down what GitHub printed, here.
+
+The link check, the orphan rules, the stamp, the lookup of a named board, the `@me`
+failures and the paging limit come from the sister kit, where each was measured on
+2026-11-18 against throwaway projects in an organisation and under a user (gh 2.89): a
+silent `gh project link`, a re-link exiting 0, `item-add` on an unlinked project exiting 0
+and leaving it unlinked, a closed project still listed as linked, an unlinked project's
+`repositories.totalCount` of 0, open, closed and `NOT_FOUND` lookups, and
+`EXCESSIVE_PAGINATION` above 100. None was repeated in this kit, which has never run an
+effort with the board on. Not run in either kit: adopting a stamped orphan end to end, and
+a second page of the link check.
 
 ## Gotchas
 
@@ -713,6 +783,22 @@ them, and the port of both into this kit.
 - **Never put a placeholder in a replace script's replacement.** A "test" replacement
   matched and wrote the literal placeholder into an agent file. Use the Edit tool for a
   block, and search for placeholders before every commit.
+- **The hooks are live for every running agent the moment a file is saved.** Change a hook
+  in a scratch copy of `.claude/hooks/`, run the tests there, and copy the files in only on
+  a full pass, a file that another one loads first. A half-written policy blocks every
+  sub-agent's shell until it is fixed.
+- **A guard that fails blocks the call** (`onFailure: "block"`, Claude Code 2.1.295 or
+  later). So both guard scripts let the main session through on bash and grep alone,
+  before node runs, and a broken policy can't lock the session out of its own shell and
+  editor. Keep that path free of node, and keep its test.
+- **A rule that reads a command's words holds only if bash runs those words.** The git
+  guard refuses any word bash would rewrite (`$VAR`, a glob, braces, a leading `~`) in a
+  git or gh command, and any blank bash doesn't split on (a no-break space, a carriage
+  return) outside quotes. A new rule about an option or an argument relies on both.
+- **Don't judge how a write might be spelled; match the shapes that read.** The gh rules
+  were a list of exceptions until a repeated flag (`--help --help=false`) and a flag
+  cluster (`-iXDELETE`) went round them. They now match gh's own command tree by position
+  (`gh-policy.cjs`), and a command the tree doesn't know is refused.
 
 ### Windows
 

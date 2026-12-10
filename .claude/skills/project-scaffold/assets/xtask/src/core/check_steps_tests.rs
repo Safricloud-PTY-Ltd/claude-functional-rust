@@ -8,17 +8,25 @@ use super::check_steps;
 use crate::types::{CommandLine, Expectation, Step};
 
 #[test]
-fn returns_eight_steps() {
-    assert_eq!(check_steps().len(), 8);
+fn returns_nine_steps() {
+    assert_eq!(check_steps().len(), 9);
 }
 
 #[test]
-fn returns_the_eight_gate_names_in_order() {
+fn returns_the_nine_gate_names_in_order() {
     let names: Vec<String> = check_steps().into_iter().map(|step| step.name).collect();
     assert_eq!(
         names,
         [
-            "fmt", "clippy", "test", "doctest", "deny", "machete", "no-stubs", "purity",
+            "fmt",
+            "clippy",
+            "test",
+            "doctest",
+            "deny",
+            "machete",
+            "no-stubs",
+            "purity",
+            "no-matches-macro",
         ]
         .map(String::from)
         .to_vec()
@@ -26,7 +34,7 @@ fn returns_the_eight_gate_names_in_order() {
 }
 
 #[test]
-fn runs_cargo_for_every_step_except_machete_and_no_stubs() {
+fn runs_cargo_for_every_step_except_machete_and_the_two_searches() {
     let programs: Vec<String> = check_steps()
         .into_iter()
         .map(|step| step.command_line.program)
@@ -42,6 +50,7 @@ fn runs_cargo_for_every_step_except_machete_and_no_stubs() {
             "cargo-machete",
             "git",
             "cargo",
+            "git",
         ]
         .map(String::from)
         .to_vec()
@@ -226,6 +235,7 @@ fn seventh_step_greps_tracked_and_untracked_rust_files_outside_shared_for_a_stub
                 args: [
                     "grep",
                     "--untracked",
+                    "--no-recurse-submodules",
                     "-n",
                     "-E",
                     pattern,
@@ -255,6 +265,43 @@ fn eighth_step_reads_workspace_metadata_to_judge_core_purity() {
                     .to_vec(),
             },
             expectation: Expectation::PureCoreCrates,
+        }
+    );
+}
+
+#[test]
+fn ninth_step_greps_non_test_rust_files_for_a_matches_macro_call_outside_a_comment() {
+    let call = "(^|[^[:alnum:]_])matches[[:space:]]*!";
+    let comment = "^[[:space:]]*//";
+    assert_eq!(
+        check_steps()[8],
+        Step {
+            name: "no-matches-macro".to_owned(),
+            command_line: CommandLine {
+                program: "git".to_owned(),
+                args: [
+                    "grep",
+                    "--untracked",
+                    "--no-recurse-submodules",
+                    "-n",
+                    "-E",
+                    "-e",
+                    call,
+                    "--and",
+                    "--not",
+                    "-e",
+                    comment,
+                    "--",
+                    "*.rs",
+                    ":!*_tests.rs",
+                    ":!*/tests/*",
+                    ":!tests/*",
+                    ":!.claude",
+                ]
+                .map(String::from)
+                .to_vec(),
+            },
+            expectation: Expectation::NoMatches,
         }
     );
 }

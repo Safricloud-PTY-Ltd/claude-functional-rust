@@ -1,0 +1,5 @@
+{
+  "$comment": "What a project built from assets/ installs besides the Rust toolchain that rust-toolchain.toml pins. bootstrap.cjs reads it, and bootstrap.test.cjs holds CLAUDE.md's install line, this skill's procedure and the scaffold's ci.yml to it, so the three can't drift apart. `cargo` is installed with `cargo install --locked`; `optional` is named in the report and never installed.",
+  "cargo": ["cargo-nextest", "cargo-deny", "cargo-machete", "cargo-llvm-cov"],
+  "optional": ["cargo-mutants"]
+}

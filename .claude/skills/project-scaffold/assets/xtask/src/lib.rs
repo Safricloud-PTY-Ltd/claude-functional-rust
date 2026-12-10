@@ -8,6 +8,8 @@
 mod core;
 mod run;
 mod shell;
+#[cfg(test)]
+mod testing;
 mod types;
 
 pub use crate::core::{

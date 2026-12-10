@@ -49,6 +49,10 @@ cognitive_complexity = "warn"
 self_named_module_files = "deny"
 wildcard_imports = "deny"
 disallowed_types = "deny"
+# `cargo xtask check` refuses `matches!` outside tests (code-standards, Types), so a `match`
+# with a `_ => false` arm over a type the workspace doesn't own is the right shape, and this
+# lint would ask for the macro back.
+match_like_matches_macro = "allow"
 
 # Build output. With full debug info, target/ once reached 300 GB for a 2 MB binary under
 # a dozen parallel agents. Tests, panics and backtraces only need file and line numbers.

@@ -43,6 +43,15 @@ installed, so your crates are never at risk. But `CLAUDE.md` and `CONTRIBUTING.m
 those paths, and `--force` will overwrite your project description and your own gotchas.
 Commit before you use it.
 
+A re-run without `--force` only adds files that are new, so it never upgrades a guard: the
+old `git-policy.cjs`, `guard-git.sh`, `guard-writes.sh` and `settings.json` stay, with the
+old rules, and the report's "kept N existing file(s)" is the only sign. Take guard changes
+with `--force`, then restore your `CLAUDE.md` settings and description and your own
+`CONTRIBUTING.md` gotchas from git. `--force` never touches what the scaffold installed at
+the root (`Cargo.toml`, `xtask/`, CI, the pre-push hook): the
+[project-scaffold](.claude/skills/project-scaffold/SKILL.md) skill lists what to copy by
+hand after each release, under **Upgrading an installed project**.
+
 Requirements:
 
 - **Node 24+**, for the command and for the hooks, which parse their input with node.
@@ -62,10 +71,11 @@ AGENTS.md                     Codex's entry point, as brief runner or reviewer, 
   settings.json               registers the hooks and makes the orchestrator the default agent
   agents/                     orchestrator, designer, architect, test-writer, implementor
   codex/run-brief.sh          runs a test-writer or implementor brief on Codex (Brief runner: codex, off by default)
-  hooks/                      write guard, git and gh guard, territories, post-edit rustfmt/clippy/tests, and their tests
+  hooks/                      write guard, git and gh guard, the shell fences, territories, post-edit rustfmt/clippy/tests, and their tests
   skills/
     code-standards/           the rulebook: how every crate, function, error and test is written
-    project-scaffold/         the toolchain, plus the workspace it installs, in assets/
+    project-scaffold/         the toolchain, the workspace it installs (assets/), and the script that installs it
+    design-preview/           renders a page in headless Chrome so the designer looks before the owner does
 ```
 
 Nothing else is copied. The scaffold's own working files (this README, `bin/`,
@@ -115,15 +125,25 @@ Hooks in [.claude/hooks/](.claude/hooks/) enforce what prose can't:
 
 - **Write guard.** An architect writes only inside its territory. A test-writer writes only
   `<fn>_tests.rs` beside an existing contract, or `tests/*.rs`. An implementor edits only
-  files carrying an `@stub` marker, and creates none. A designer writes only inside its
-  effort's `design/` folder. Every file has at most one owner per phase.
-- **Git guard.** Sub-agents get read-only git and read-only `gh`. A nested architect may also `git add` and
-  `git commit` explicit paths, but only after the guard has asked git which files the command
-  would touch and checked each one against the architect's territory.
+  files carrying an `@stub` marker, never a `lib.rs` or a `mod.rs`, and creates none. A
+  designer writes only inside its effort's `design/` folder, as a sub-agent or as a session
+  started with `claude --agent designer`. Every file has at most one owner per phase. It
+  judges Edit, Write and NotebookEdit.
+- **Git guard.** Sub-agents get read-only git and read-only `gh`, each run by its bare name
+  with every word written out: read verbs without the options that write a file or start a
+  program, `gh` reads matched against gh's own command tree, and `gh api` as a plain GET.
+  A nested architect may also `git add` and `git commit` explicit paths, but only after the
+  guard has asked git which files the command would touch and checked each one against the
+  architect's territory. Requesting a review round is the main session's. It judges Bash
+  and Monitor, and refuses PowerShell to every sub-agent, since nothing here can read it.
 - **Post-edit check.** After every edit of a `.rs` file: rustfmt on the file, clippy on its
   crate with warnings as errors, and the file's own tests.
 
-An agent that strays is stopped by the harness rather than caught in review.
+An agent that strays is stopped by the harness rather than caught in review. Both guards
+are set to block when they fail (`onFailure: "block"` in `.claude/settings.json`), which
+needs Claude Code 2.1.295 or later: on an older version a guard that times out or can't
+start lets the call through. The guards fence mistakes by cooperative agents. They are not a
+sandbox: a sub-agent's shell can still write a file, and `node -e` can run anything.
 
 ## The standards
 
@@ -149,8 +169,8 @@ version:
 
 Every one of those that a tool can check is checked by a tool: rustc, clippy (the workspace
 lint table and `clippy.toml`), rustfmt, cargo-deny, cargo-machete, or `cargo xtask check`.
-That last one runs eight gates in one report: fmt, clippy, tests, doc tests, deny, machete,
-no stubs left, and crate purity. The
+That last one runs nine gates in one report: fmt, clippy, tests, doc tests, deny, machete,
+no stubs left, crate purity, and no `matches!` outside tests. The
 [project-scaffold](.claude/skills/project-scaffold/SKILL.md) skill installs that toolchain and
 documents which tool enforces which rule.
 
@@ -173,9 +193,22 @@ project. A few things follow from that:
   five negative cases in the skill's **Versions** section. Don't build inside `assets/`.
   A change to `assets/` reaches only new projects: say what an installed one copies by
   hand, under **Upgrading an installed project** in the skill.
-- **The hooks have tests, run with node's own runner**, from any shell:
-  `node --test ".claude/hooks/*.test.cjs"`. They ship with the hooks, so a project that
-  adapts a hook can run them too. In this repo the write guard keeps test-writers and
+- **The hooks, the Codex and review scripts, the bootstrap script and the render script
+  have tests, run with node's own runner**, from any shell:
+  `node --test ".claude/hooks/*.test.cjs" ".claude/skills/*/*.test.cjs"`. They ship with
+  what they test, so a project that adapts a hook can run them too. The render script's
+  tests start a real browser and skip, visibly, on a machine without one.
+  `node .github/scripts/run-tests.mjs` runs every tracked test file, as CI does.
+- **CI runs on Linux, macOS and Windows.** [ci.yml](.github/workflows/ci.yml) checks syntax
+  (`bash -n` under macOS's bash 3.2 too), runs every test file, lints the workflows, and
+  installs the package by four routes (the checkout's `bin`, `npm pack`, `npx` on the
+  tarball, and `npx github:` at the run's commit), checking each install against the
+  checkout byte for byte, its scripts' execute bits, and that its guards refuse and allow.
+  [scaffold.yml](.github/workflows/scaffold.yml) builds a project from the scaffold with the
+  bootstrap script and runs `cargo xtask check` on it, plants two violations to see the
+  check fail, and runs coverage. It runs when the scaffold changes and every week, since a
+  pinned lock file goes stale with no change here; a failed weekly run opens an issue.
+  Both skip a draft PR and run when it is marked ready. In this repo the write guard keeps test-writers and
   implementors out of `assets/`, so a Rust change there is made by an architect in a
   scratch install, without the loop.
 

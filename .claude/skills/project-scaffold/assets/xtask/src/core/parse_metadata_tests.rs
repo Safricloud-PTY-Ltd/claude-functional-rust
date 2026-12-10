@@ -3,6 +3,7 @@
 use proptest::prelude::*;
 
 use super::parse_metadata;
+use crate::testing::metadata_json;
 use crate::types::{CrateKind, Dependency, DependencyScope, Package};
 
 /// One package element carrying every field `cargo metadata --format-version 1 --no-deps`
@@ -458,6 +459,25 @@ proptest! {
     /// The contract's `# Errors`: `reason` is never empty.
     #[test]
     fn gives_a_non_empty_reason_for_every_rejected_input(json in ".*") {
+        if let Err(error) = parse_metadata(&json) {
+            prop_assert!(!error.reason.is_empty());
+        }
+    }
+
+    /// The same, on metadata-shaped JSON: `".*"` almost never draws a `packages` array of
+    /// objects, so only this one reaches the reading of packages and dependencies.
+    #[test]
+    fn returns_a_result_without_panicking_for_metadata_shaped_input(json in metadata_json()) {
+        let outcome = parse_metadata(&json);
+        prop_assert!(outcome.is_ok() || outcome.is_err());
+    }
+
+    /// The contract's `# Errors` on metadata-shaped JSON: `reason` is never empty, whichever
+    /// field was missing or of the wrong type.
+    #[test]
+    fn gives_a_non_empty_reason_for_every_rejected_metadata_shaped_input(
+        json in metadata_json(),
+    ) {
         if let Err(error) = parse_metadata(&json) {
             prop_assert!(!error.reason.is_empty());
         }

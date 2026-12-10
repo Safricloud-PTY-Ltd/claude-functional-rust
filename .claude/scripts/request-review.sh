@@ -24,14 +24,21 @@ N="$1"; R="$2"
 case "$R" in codex|claude) ;; *) usage ;; esac
 fail() { echo "request-review: $1" >&2; exit "${2:-1}"; }
 
+# No fallback Codex model: the one written here would be whatever was current when this
+# script was last edited, which is the model a project moves off first. `opus` is Claude
+# Code's own alias and doesn't go out of date.
 case "$R" in
-  codex)  model="${CODEX_REVIEW_MODEL:-gpt-6-astra}"; effort="${CODEX_REVIEW_EFFORT:-medium}"; speed="${CODEX_REVIEW_SPEED:-base}" ;;
+  codex)  model="${CODEX_REVIEW_MODEL:-}"; effort="${CODEX_REVIEW_EFFORT:-medium}"; speed="${CODEX_REVIEW_SPEED:-base}" ;;
   claude) model="${CLAUDE_REVIEW_MODEL:-opus}"; effort="${CLAUDE_REVIEW_EFFORT:-high}"; speed="" ;;
 esac
-if [[ "$R" == codex && -n "${CODEX_ALLOWED_MODELS:-}" && ",${CODEX_ALLOWED_MODELS// /}," != *",$model,"* ]]; then
-  fail "codex model $model isn't allowed; CODEX_ALLOWED_MODELS (.claude/settings.json env) is $CODEX_ALLOWED_MODELS" 64
+if [[ "$R" == codex ]]; then
+  [[ -n "$model" ]] || fail "CODEX_REVIEW_MODEL is not set, so there is no model to review on. Set it in .claude/settings.json env (CLAUDE.md, Models)." 64
+  allowed_models="${CODEX_ALLOWED_MODELS:-}"; allowed_models="${allowed_models// /}"
+  [[ -n "$allowed_models" ]] || fail "CODEX_ALLOWED_MODELS is not set, so no Codex model is allowed. Set it in .claude/settings.json env (CLAUDE.md, Models)." 64
+  [[ ",$allowed_models," == *",$model,"* ]] || fail "codex model $model (CODEX_REVIEW_MODEL) isn't allowed; CODEX_ALLOWED_MODELS (.claude/settings.json env) is $allowed_models" 64
 fi
-# Codex accepts an unknown service tier silently, so only these three words are allowed.
+# Codex only warns about an unknown service tier and drops it, so only these three words are
+# allowed.
 tier=()
 case "$speed" in
   ''|base)   ;;
@@ -75,6 +82,7 @@ case "$R" in
     token=$(gh auth token) || fail "gh auth token failed; run gh auth login"
     printf '%s\n' "$prompt" |
       GH_TOKEN="$token" codex exec -m "$model" -c "model_reasoning_effort=$effort" ${tier[@]+"${tier[@]}"} \
+        -c features.multi_agent_v2=true \
         -s workspace-write -c sandbox_workspace_write.network_access=true \
         -c shell_environment_policy.inherit=all -c shell_environment_policy.ignore_default_excludes=true -
     ;;

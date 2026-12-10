@@ -15,9 +15,10 @@ const TEST_ARGS: [&str; 7] = [
 ];
 
 /// Step 7's arguments, as the table on [`check_steps`] spells them.
-const NO_STUBS_ARGS: [&str; 9] = [
+const NO_STUBS_ARGS: [&str; 10] = [
     "grep",
     "--untracked",
+    "--no-recurse-submodules",
     "-n",
     "-E",
     r"^[[:space:]]*stub!\(",
@@ -27,12 +28,33 @@ const NO_STUBS_ARGS: [&str; 9] = [
     ":!.claude",
 ];
 
+/// Step 9's arguments, as the table on [`check_steps`] spells them.
+const NO_MATCHES_MACRO_ARGS: [&str; 17] = [
+    "grep",
+    "--untracked",
+    "--no-recurse-submodules",
+    "-n",
+    "-E",
+    "-e",
+    "(^|[^[:alnum:]_])matches[[:space:]]*!",
+    "--and",
+    "--not",
+    "-e",
+    "^[[:space:]]*//",
+    "--",
+    "*.rs",
+    ":!*_tests.rs",
+    ":!*/tests/*",
+    ":!tests/*",
+    ":!.claude",
+];
+
 /// Lists the quality gates `cargo xtask check` runs, in the order it runs them.
 ///
 /// # Returns
-/// Exactly these eight steps, in this order. Every program is `cargo` except the sixth, which
-/// is `cargo-machete`, and the seventh, which is `git`. Arguments are one element each, exactly
-/// as written, with no shell quoting.
+/// Exactly these nine steps, in this order. Every program is `cargo` except the sixth, which
+/// is `cargo-machete`, and the seventh and ninth, which are `git`. Arguments are one element
+/// each, exactly as written, with no shell quoting.
 ///
 /// | # | name | arguments | expectation |
 /// | - | :-- | :-- | :-- |
@@ -42,8 +64,9 @@ const NO_STUBS_ARGS: [&str; 9] = [
 /// | 4 | `doctest` | `test` `--workspace` `--doc` | `ExitZero` |
 /// | 5 | `deny` | `deny` `check` | `ExitZero` |
 /// | 6 | `machete` | *(none: the argument vector is empty)* | `ExitZero` |
-/// | 7 | `no-stubs` | `grep` `--untracked` `-n` `-E` *pattern* `--` `*.rs` `:!crates/shared` `:!.claude` | `NoMatches` |
+/// | 7 | `no-stubs` | `grep` `--untracked` `--no-recurse-submodules` `-n` `-E` *pattern* `--` `*.rs` `:!crates/shared` `:!.claude` | `NoMatches` |
 /// | 8 | `purity` | `metadata` `--format-version` `1` `--no-deps` | `PureCoreCrates` |
+/// | 9 | `no-matches-macro` | `grep` `--untracked` `--no-recurse-submodules` `-n` `-E` `-e` *call* `--and` `--not` `-e` *comment* `--` `*.rs` `:!*_tests.rs` `:!*/tests/*` `:!tests/*` `:!.claude` | `NoMatches` |
 ///
 /// The *filter* of step 3 is the nextest filter set that selects the normal suite,
 /// `not (test(/(^|::)(slow|perf)_tests::/) | (kind(test) & binary(/_(slow|perf)$|^xtask$/) & not binary(=xtask)))`:
@@ -72,6 +95,21 @@ const NO_STUBS_ARGS: [&str; 9] = [
 /// because the scaffold skill keeps a template copy of `crates/shared` there, which is not part
 /// of the workspace.
 ///
+/// Both searches pass `--no-recurse-submodules`: git refuses `--untracked` together with
+/// submodule recursion, so under a user's `submodule.recurse=true` the search would exit 128
+/// and fail every run with nothing found.
+///
+/// Step 9 refuses the `matches!` macro outside tests (code-standards, Types): over an enum
+/// this workspace owns it is a wildcard arm in disguise. It selects the lines that match the
+/// *call* pattern and do not match the *comment* pattern, both POSIX extended regular
+/// expressions. The *call* is `(^|[^[:alnum:]_])matches[[:space:]]*!`: the word `matches`,
+/// not the tail of a longer name such as `assert_matches`, then optional blanks and an
+/// exclamation mark. The *comment* is `^[[:space:]]*//`: a line whose first non-blank
+/// characters are `//`, doc lines included. A call followed by a trailing comment still
+/// counts. Test files are excluded by path: a name ending `_tests.rs`, or a directory named
+/// `tests` anywhere in the path. This file states the *call* with a bracket expression right
+/// after `matches`, so its own source does not match it.
+///
 /// Step 6 starts the `cargo-machete` binary itself, not `cargo machete`: the tool decides
 /// whether cargo invoked it by looking for `CARGO_PKG_NAME` in its environment, which
 /// `cargo run` always sets, so under `cargo xtask` the subcommand form misreads its own name
@@ -83,6 +121,7 @@ const NO_STUBS_ARGS: [&str; 9] = [
 #[must_use]
 pub fn check_steps() -> Vec<Step> {
     let zero = Expectation::ExitZero;
+    let none = Expectation::NoMatches;
     let pure = Expectation::PureCoreCrates;
     let clippy_args: &[&str] = &[
         "clippy",
@@ -94,15 +133,16 @@ pub fn check_steps() -> Vec<Step> {
     ];
     let purity_args: &[&str] = &["metadata", "--format-version", "1", "--no-deps"];
 
-    let table: [(&str, &str, &[&str], Expectation); 8] = [
+    let table: [(&str, &str, &[&str], Expectation); 9] = [
         ("fmt", "cargo", &["fmt", "--all", "--check"], zero),
         ("clippy", "cargo", clippy_args, zero),
         ("test", "cargo", &TEST_ARGS, zero),
         ("doctest", "cargo", &["test", "--workspace", "--doc"], zero),
         ("deny", "cargo", &["deny", "check"], zero),
         ("machete", "cargo-machete", &[], zero),
-        ("no-stubs", "git", &NO_STUBS_ARGS, Expectation::NoMatches),
+        ("no-stubs", "git", &NO_STUBS_ARGS, none),
         ("purity", "cargo", purity_args, pure),
+        ("no-matches-macro", "git", &NO_MATCHES_MACRO_ARGS, none),
     ];
 
     table
