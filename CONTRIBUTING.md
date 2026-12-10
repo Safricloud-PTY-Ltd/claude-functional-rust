@@ -14,6 +14,11 @@ It still grows, because cargo never deletes stale build variants. So:
   building: it pulls files out from under them.
 - **Coverage builds are temporary.** `cargo llvm-cov` keeps its own copy in
   `target/llvm-cov-target`. Run `cargo llvm-cov clean --workspace` when you're done measuring.
+- **A coverage run writes one raw profile per test by default**, because nextest runs each
+  test in its own process. At about 10,000 tests that was 15 GB in one project. CI sets
+  `LLVM_PROFILE_FILE_NAME='coverage-%9m.profraw'` on its coverage step, which pools them.
+  cargo-llvm-cov reads the variable from the environment, so a local coverage run needs it
+  set by hand: `LLVM_PROFILE_FILE_NAME='coverage-%9m.profraw' cargo llvm-cov nextest …`.
 - **Scratch builds.** An agent that builds in a scratch copy of the workspace uses one target
   directory for its whole workstream, never one per sub-agent, sets `CARGO_INCREMENTAL=0`
   there, and deletes the copy and its target when the phase ends.

@@ -144,8 +144,9 @@ common case, and you still draw its territory.
 
 **Installing the scaffold** is the one exception. In a project with no root `Cargo.toml`,
 the first effort is `chore/<yyyy-mm-dd>-scaffold`: follow the `project-scaffold` skill's procedure
-yourself. It copies a validated workspace, xtask and its tests included, and writes no new
-code. Then fill in `CLAUDE.md`'s placeholders with the owner, and open, review and merge it
+yourself, which is one script, `node .claude/skills/project-scaffold/bootstrap.cjs`. It
+copies a validated workspace, xtask and its tests included, installs the toolchain, and
+writes no new code. Then fill in `CLAUDE.md`'s placeholders with the owner, and open, review and merge it
 like any other effort. The effort after it starts the real work.
 
 ## The designer

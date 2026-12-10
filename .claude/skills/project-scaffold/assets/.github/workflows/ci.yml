@@ -57,7 +57,22 @@ jobs:
       # check` and the pre-push hook leave them out, and code only a slow test reaches still
       # counts toward the floor. The perf suite (`--profile perf`) depends on the machine and
       # is run by hand only; don't add it here.
+      #
+      # LLVM_PROFILE_FILE_NAME: nextest runs every test in its own process, and the default
+      # name has %p in it, so the default is one raw profile per test. The disk that needs
+      # grows with the suite until it no longer fits the runner, and the job then dies with
+      # "lost communication with the server" and no log (a project built from this scaffold
+      # hit it at about 14,600 tests: 15.5 GB of profiles). Without %p, the processes of one
+      # test binary merge their counters into a pool of files (%9m; nine is the most LLVM
+      # allows). Measured on the starter tree: 184 files become 24, same coverage. The two
+      # df steps print the runner's disk before and after, the only evidence such a death
+      # leaves.
+      - run: df -h /
       - run: >
           cargo llvm-cov nextest --workspace --profile ci
           --ignore-filename-regex '(main\.rs|_tests\.rs|[\/]tests[\/])'
           --fail-under-lines 90
+        env:
+          LLVM_PROFILE_FILE_NAME: 'coverage-%9m.profraw'
+      - if: always()
+        run: df -h / && du -sh target/llvm-cov-target

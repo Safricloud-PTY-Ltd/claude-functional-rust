@@ -4,7 +4,7 @@
 // cannot be a bin. Staying JS keeps this a single file with no build step and no runtime
 // dependencies, which is what makes `npx` here take seconds rather than a minute. Node is
 // already a requirement: the Claude Code hooks this installs run on it.
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -88,12 +88,25 @@ const planCopy = (files, roots) =>
 const forceAll = (plan) => plan.map((action) => ({ ...action, kind: 'create' }));
 
 /**
+ * Tells whether a payload file is one that gets run by its path.
+ *
+ * @param file - A path, either separator.
+ * @returns True for a `.sh` script and for the scaffold's `pre-push` git hook.
+ * @remarks Pure. Git skips a hook that isn't executable and prints only a hint, and the agent
+ * files run the scripts by path, so these must arrive executable whatever the route kept.
+ */
+const isRunByPath = (file) => /(\.sh|[\\/]\.githooks[\\/]pre-push)$/.test(file);
+
+/**
  * Writes every action marked `create`, making parent directories as needed.
  *
  * @param plan - The actions to apply. Entries marked `skip` are left alone.
  * @returns Nothing; the effect is on disk.
  * @remarks The only function here that writes. Not atomic: a failure part way through
- * leaves the files already copied in place, which re-running with `--force` repairs.
+ * leaves the files already copied in place, which re-running with `--force` repairs. Scripts
+ * and the git hook are made executable after the copy: a copy keeps the source's mode, and
+ * not every way of fetching this package keeps the execute bit. On Windows the call changes
+ * nothing.
  */
 const applyPlan = (plan) => {
   plan
@@ -101,6 +114,7 @@ const applyPlan = (plan) => {
     .forEach((action) => {
       mkdirSync(dirname(action.to), { recursive: true });
       cpSync(action.from, action.to);
+      if (isRunByPath(action.to)) chmodSync(action.to, 0o755);
     });
 };
 

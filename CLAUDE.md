@@ -98,7 +98,9 @@ questions, and the pick between its three designs.
   finished when it is merged and main is green">`
 
 Until the scaffold is installed (no root `Cargo.toml`), none of these exist yet. The first
-effort installs it: the `project-scaffold` skill.
+effort installs it: the `project-scaffold` skill, whose
+`node .claude/skills/project-scaffold/bootstrap.cjs` copies the workspace and runs the
+Install line above.
 
 ## Who does what
 

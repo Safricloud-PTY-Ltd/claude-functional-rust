@@ -46,20 +46,36 @@ is only the starting point.
 This is a copy, not code, so the main session does it directly, with no loop (the
 orchestrator's **Installing the scaffold**). Do it on a `chore/<yyyy-mm-dd>-scaffold` branch.
 
-1. Copy everything in `assets/` to the repo root, preserving paths (dot-directories
-   included: `cp -r .claude/skills/project-scaffold/assets/. .`). Then rename `gitignore` to
-   `.gitignore` and `gitattributes` to `.gitattributes`. They ship undotted because npm strips
-   a dotted `.gitignore` out of every tarball it builds, so the dotted name would never
-   survive `npx`. Where the repo already has either file, merge the lines in instead.
-2. Install the toolchain once per machine and enable the hook once per clone:
+1. Run the bootstrap script from the repo root:
 
    ```bash
-   rustup install                                # installs the toolchain pinned in rust-toolchain.toml
-   cargo install --locked cargo-nextest cargo-deny cargo-machete cargo-llvm-cov
-   git config core.hooksPath .githooks
+   node .claude/skills/project-scaffold/bootstrap.cjs
    ```
 
-   `cargo-mutants` is optional, for mutation testing by hand.
+   It does what this step and the next used to be by hand, and it is what CI runs, so the
+   two can't drift apart:
+   - It checks before it writes. The directory must be the top of a git repository, or
+     outside one (it then runs `git init`): the pre-push hook and the check's `git grep`
+     steps need the workspace at the repository's root. A file that already exists stops
+     the run with every clash listed and nothing written; `--overwrite` replaces them.
+   - It copies everything in `assets/` to the root. `gitignore` and `gitattributes` land as
+     `.gitignore` and `.gitattributes`: they ship undotted because npm strips a dotted
+     `.gitignore` out of every tarball it builds, so the dotted name would never survive
+     `npx`. Where the repo already has either file, it keeps yours and adds the lines it
+     lacks.
+   - It makes `.githooks/pre-push` executable and runs `git config core.hooksPath .githooks`.
+     Git skips a hook that isn't executable and prints only a hint.
+   - It installs the toolchain: `rustup install`, which installs what `rust-toolchain.toml`
+     pins, then the tools listed in `toolchain.json` beside the script:
+
+     ```bash
+     cargo install --locked cargo-nextest cargo-deny cargo-machete cargo-llvm-cov
+     ```
+
+     `--no-install` skips both, for a machine that has them. `cargo-mutants` is optional,
+     for mutation testing by hand, and is never installed for you. A test holds this line,
+     `CLAUDE.md`'s and the scaffold's `ci.yml` to `toolchain.json`.
+2. On another clone later, only the hook needs enabling: `git config core.hooksPath .githooks`.
 3. Commit the copied files, then run `cargo xtask check`. The `no-stubs` step searches with
    `git grep`, so it needs a git repository. All nine steps pass on the starter tree. If one
    fails here, the environment differs from the validated one: fix the environment before
@@ -238,6 +254,30 @@ when someone copies it. What each change needs, by the date it landed here:
   to copy: they live in `.claude/`, `CLAUDE.md` and `CONTRIBUTING.md`. `--force` overwrites
   those last two, so carry your own settings and gotchas over, and add the **Project** line
   to your settings.
+- **2026-12-10, a lock file that fails the check, and five root files.** `--force` brings
+  the stricter guards, the Codex scripts and this folder's new `assets/`; the root files
+  below are yours to copy, merging where the project has changed a file. To see what
+  differs, diff a root file against its copy: `diff Cargo.toml
+  .claude/skills/project-scaffold/assets/Cargo.toml`.
+  1. `Cargo.lock`: run `cargo update -p serde_json` and `cargo update -p serde`, then
+     `cargo deny check`. serde_json 1.0.151, which the scaffold shipped, has three RustSec
+     advisories, and serde_core 1.0.229 is yanked, so the check's `deny` step fails without
+     this, whatever your own code does (claude-functional-rust#42).
+  2. `xtask/`: copy the whole crate. `no-stubs` passes `--no-recurse-submodules`, there is a
+     ninth step, `no-matches-macro`, and the tests share helpers under `xtask/src/testing/`.
+     Before the ninth step can pass, rewrite each `matches!` outside your test files
+     (code-standards, Types, has the shapes): `git grep -n -E 'matches[[:space:]]*!' -- '*.rs'`
+     lists them.
+  3. `Cargo.toml`: under `[workspace.lints.clippy]`, `match_like_matches_macro = "allow"`.
+  4. `.cargo/config.toml`: the `xtask` alias gains `--target-dir target/xtask`. Without it,
+     once another crate enables more features of a dependency xtask shares, the check fails
+     on Windows trying to relink its own running binary.
+  5. `.github/workflows/ci.yml`: the coverage step's `LLVM_PROFILE_FILE_NAME` and the two
+     `df` steps. Without the first, the job's disk use grows with the number of tests.
+  6. `.githooks/pre-push`: make it executable, `chmod +x .githooks/pre-push` and
+     `git update-index --chmod=+x .githooks/pre-push`. Off Windows, git has been skipping it.
+
+  Then run `cargo xtask check`.
 
 ## Versions
 
@@ -305,12 +345,15 @@ this section.
 ## Files
 
 ```
+bootstrap.cjs                builds a project from assets/: the procedure for a new repository, as one command
+bootstrap.test.cjs           its tests, and the ones that hold every list of tools to toolchain.json
+toolchain.json               the cargo tools a project installs
 assets/
   Cargo.toml                 workspace members, [workspace.lints], [workspace.dependencies], dev profile
   Cargo.lock                 the validated versions
   rust-toolchain.toml        pinned channel and components
   rustfmt.toml  clippy.toml  deny.toml
-  .cargo/config.toml         the `cargo xtask` alias
+  .cargo/config.toml         the `cargo xtask` alias, which builds xtask into target/xtask
   .cargo/mutants.toml        cargo-mutants runs through nextest, so on the normal suite
   .config/nextest.toml       nextest profiles: default (the normal suite), slow, perf, ci (normal + slow)
   gitattributes              copied to the root as .gitattributes; LF everywhere, since bash hooks break on CRLF
