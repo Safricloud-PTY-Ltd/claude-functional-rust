@@ -131,6 +131,25 @@ test('input the guard cannot parse blocks the write', (t) => {
   refused(r, /could not parse hook input; write blocked/, 'unparseable input');
 });
 
+// With `onFailure: "block"` in settings.json a guard that fails blocks the write, so the main
+// session's path must not depend on node or on the helpers being sound.
+test('the main session passes on bash and grep alone, so a broken helper never blocks its writes', (t) => {
+  const guard = setup(t, ORDERS);
+  write(guard.repo, '.claude/hooks/hook-input.cjs', 'this is not javascript (\n');
+  const input = (extra, content = 'fn main() {}\n') => ({
+    session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Write',
+    tool_input: { file_path: path.join(guard.repo, 'crates', 'orders', 'src', 'lib.rs'), content }, ...extra,
+  });
+  allowed(runHook(guard.repo, 'guard-writes.sh', input({})), 'the main session');
+  allowed(runHook(guard.repo, 'guard-writes.sh', input({ agent_type: 'orchestrator' })), 'a session started as the orchestrator');
+  // Everyone the guard fences still reaches the helper, which is broken here, and is blocked.
+  refused(runHook(guard.repo, 'guard-writes.sh', input({ agent_id: 'a-1', agent_type: 'implementor' })), /could not parse hook input/, 'a sub-agent');
+  refused(runHook(guard.repo, 'guard-writes.sh', input({ agent_type: 'designer' })), /could not parse hook input/, 'a session started as the designer');
+  // File content that names the fields doesn't make the main session look like a sub-agent:
+  // JSON escapes the quotes inside a string, so the pattern only ever matches a real key.
+  allowed(runHook(guard.repo, 'guard-writes.sh', input({}, '{ "agent_id": "x", "agent_type": "designer" }')), 'content naming the fields');
+});
+
 test('an architect is held to the territory that names it, and to its scratch folder outside the project', (t) => {
   const guard = setup(t, ORDERS);
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-test-scratch-'));
@@ -207,4 +226,66 @@ test('a designer cannot climb out of its folder with .. in the path it gives', (
   ]) refused(guard.raw('designer', segments.join(path.sep)), /the designer writes only inside/, segments.join(path.sep));
   // The same shape that stays inside is still allowed.
   allowed(guard.raw('designer', [design, 'drafts', '..', 'option-a.html'].join(path.sep)), 'a .. that stays inside');
+});
+
+// claude-functional-rust#32. A session started with `claude --agent designer` carries an
+// agent_type and no agent_id.
+test('a session started as the designer is held to the design folder too', (t) => {
+  const guard = setup(t, ORDERS);
+  const solo = (rel) => runHook(guard.repo, 'guard-writes.sh', {
+    hook_event_name: 'PreToolUse', tool_name: 'Write', agent_type: 'designer',
+    tool_input: { file_path: path.join(guard.repo, ...rel.split('/')) },
+  });
+  allowed(solo(`${DESIGN}/option-a.html`), 'its design folder');
+  const only = /the designer writes only inside contributions\/in-progress\/<id>\/design\//;
+  refused(solo('crates/orders/src/line_total.rs'), only, 'product code');
+  refused(solo('CLAUDE.md'), only, 'a root document');
+  // Any other session started with --agent is the main session, and is not fenced.
+  for (const type of ['orchestrator', 'architect']) {
+    const main = runHook(guard.repo, 'guard-writes.sh', { agent_type: type, tool_input: { file_path: path.join(guard.repo, 'Cargo.toml') } });
+    allowed(main, `a session started as the ${type}`);
+  }
+});
+
+// claude-functional-rust#10. The marker alone used to open these.
+test('an implementor never edits a lib.rs or a mod.rs, whatever it carries, and may edit a stubbed types.rs', (t) => {
+  const guard = setup(t, {
+    'crates/orders/Cargo.toml': '[package]\nname = "orders"\n',
+    'crates/orders/src/lib.rs': STUB,
+    'crates/orders/src/pricing/mod.rs': STUB,
+    'crates/orders/src/types.rs': STUB,
+    'crates/orders/src/line_total.rs': STUB,
+    'xtask/src/lib.rs': STUB,
+    'xtask/src/core/mod.rs': STUB,
+  });
+  const architects = /is the architect's: an implementor never edits a lib\.rs or a mod\.rs/;
+  for (const rel of ['crates/orders/src/lib.rs', 'crates/orders/src/pricing/mod.rs', 'xtask/src/lib.rs', 'xtask/src/core/mod.rs']) {
+    refused(guard('implementor', rel), architects, rel);
+    assert.equal(fs.existsSync(path.join(guard.repo, '.claude', 'locks', rel.split('/').join('__'))), false, `${rel} was locked`);
+  }
+  // A lock it already holds doesn't open the file either: the name is checked first.
+  write(guard.repo, '.claude/locks/crates__orders__src__lib.rs', 'a-implementor');
+  refused(guard('implementor', 'crates/orders/src/lib.rs'), architects, 'a lib.rs it holds a lock on');
+  // types.rs holds constructors and trait impls, which are implementor contracts.
+  allowed(guard('implementor', 'crates/orders/src/types.rs'), 'a types.rs with a stub');
+  allowed(guard('implementor', 'crates/orders/src/line_total.rs'), 'a contract with a stub');
+});
+
+// claude-functional-rust#30. The guard used to read tool_input.file_path only.
+test('a notebook edit is judged by its notebook_path, like any other file', (t) => {
+  const guard = setup(t, { ...ORDERS, 'crates/orders/src/done.rs': 'pub fn done() {}\n' });
+  const notebook = (agentType, rel, extra = {}) => runHook(guard.repo, 'guard-writes.sh', {
+    hook_event_name: 'PreToolUse', tool_name: 'NotebookEdit', agent_id: `a-${agentType}`, agent_type: agentType,
+    tool_input: rel === null ? {} : { notebook_path: path.join(guard.repo, ...rel.split('/')) }, ...extra,
+  });
+  refused(notebook('test-writer', 'crates/orders/src/line_total.rs'), /test-writer writes only <name>_tests\.rs/, 'a test-writer on a contract');
+  refused(notebook('implementor', 'crates/orders/src/lib.rs'), /is the architect's/, 'an implementor on lib.rs');
+  refused(notebook('implementor', 'crates/orders/src/done.rs'), /has no @stub marker/, 'an implementor on an implemented file');
+  refused(notebook('designer', 'crates/orders/src/line_total.rs'), /the designer writes only inside/, 'a designer on product code');
+  refused(notebook('implementor', 'notes.ipynb'), /may only write \.rs files/, 'a notebook at the root');
+  allowed(notebook('implementor', 'crates/orders/src/line_total.rs'), 'a stubbed contract, as Edit would be');
+  refused(notebook('test-writer', null), /a NotebookEdit with no path the guard can read/, 'no path');
+  // An Edit or Write with no path is not this guard's to judge, and the main session is never asked.
+  allowed(runHook(guard.repo, 'guard-writes.sh', { tool_name: 'Edit', agent_id: 'a-1', agent_type: 'implementor', tool_input: {} }), 'an Edit with no path');
+  allowed(runHook(guard.repo, 'guard-writes.sh', { tool_name: 'NotebookEdit', tool_input: {} }), 'the main session');
 });
