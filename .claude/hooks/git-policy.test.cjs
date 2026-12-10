@@ -264,10 +264,12 @@ test('read-only git may not write a file or start a program', () => {
     'git archive --remote=x --exec=calc HEAD', 'git archive --exec=calc HEAD', 'git archive --rem=x HEAD']) {
     refused(ask('architect', command), /writes a file or runs a program/, command);
   }
-  for (const command of ['git log --oneline -5', 'git grep -n x', 'git diff --stat', 'git diff -- --output=x', 'git log --output-indicator-new=+',
-    // CONTRIBUTING.md's clean-copy check.
-    'git archive HEAD | tar -x -C scratch/copy', 'git archive --format=tar --prefix=xtask/ HEAD xtask | tar -t', 'git archive -l']) {
+  for (const command of ['git log --oneline -5', 'git grep -n x', 'git diff --stat', 'git diff -- --output=x', 'git log --output-indicator-new=+', 'git archive -l']) {
     allowed(ask('implementor', command), command);
+  }
+  // CONTRIBUTING.md's clean-copy check, which is an architect's.
+  for (const command of ['git archive HEAD | tar -x -C scratch/copy', 'git archive --format=tar --prefix=xtask/ HEAD xtask | tar -t']) {
+    allowed(ask('architect', command), command);
   }
 });
 
@@ -306,7 +308,8 @@ test('a word bash rewrites after the guard has read it is refused in any git or 
 test('git and gh run by bare name only: a path is whatever program sits there', () => {
   for (const [who, command] of [['implementor', './evil/git status'], ['test-writer', '/usr/bin/git diff'],
     ['Explore', '/usr/bin/gh pr view 3'], ['architect', 'tools/gh.exe issue list'], ['architect', 'git.exe status']]) {
-    refused(ask(who, command), /by its bare name/, `${who}: ${command}`);
+    // A test-writer's and an implementor's fence refuses the path first, as a program off its list.
+    refused(ask(who, command), /by its bare name|is not on the list/, `${who}: ${command}`);
   }
 });
 
@@ -357,7 +360,8 @@ test('Monitor: its command is judged as Bash, and one without a command is refus
 // allowance, and names neither git nor gh.
 test('request-review.sh: only the main session runs it; a sub-agent may name it to a command that reads it', () => {
   const script = '.claude/scripts/request-review.sh';
-  for (const who of ['architect', 'test-writer', 'Explore']) {
+  // A test-writer's and an implementor's own fence stops these sooner (worker-policy.test.cjs).
+  for (const who of ['architect', 'Explore']) {
     for (const command of [script, `${script} 3 codex`, `bash ${script} 3 codex`, `sh ${script}`, `bash -n ${script} && ${script} 3 claude`,
       `git diff -- ${script}; bash ${script}`, `. ${script}`, `source ${script}`, `GIT_PAGER=${script} git log`, `bash -x ${script}`,
       `rg --pre ./${script} x`, `sed -n '1e ${script}' x.txt`, `awk 'BEGIN { system("${script}") }'`, `node ${script}`,

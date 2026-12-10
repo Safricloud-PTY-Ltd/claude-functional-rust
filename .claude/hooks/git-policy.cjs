@@ -6,8 +6,13 @@
 //   main session (no agent_id)  anything: the orchestrator, or a solo architect
 //   PowerShell, or a tool the   refused to every sub-agent: no reader here can follow
 //   guard doesn't know          PowerShell's quoting and call operators, and sub-agents have Bash
-//   Monitor                     its command is judged as Bash; one without a command is refused
-//   every sub-agent             read-only git verbs (READ_ONLY below, without the options that
+//   Monitor                     refused to a test-writer and an implementor; for other
+//                               sub-agents its command is judged as Bash, and one without a
+//                               command is refused
+//   test-writer, implementor    first, every word on an allowlist: their validation commands
+//                               (cargo, rustfmt), readers, cd, and the git and gh below
+//                               (worker-policy.cjs)
+//   every sub-agent            read-only git verbs (READ_ONLY below, without the options that
 //                               write a file or start a program), `git -C <dir>` and
 //                               `--no-pager` only as global options; read-only gh in the shapes
 //                               gh-policy.cjs lists: help, reads by exact command path, GET-only
@@ -29,6 +34,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { fromShell, repoRelative, load, refusal } = require('./territory.cjs');
 const { ghRefusal } = require('./gh-policy.cjs');
+const { workerRefusal, workerFence } = require('./worker-policy.cjs');
 
 // `archive` stays, without -o, --output, --remote and --exec: CONTRIBUTING.md has architects
 // check a clean copy with `git archive HEAD | tar -x`.
@@ -39,6 +45,7 @@ const LISTING = { branch: ['--show-current', '--list', '-l', '-a', '-r', '-v', '
 const WRAPPERS = new Set(['sh', 'bash', 'zsh', 'dash', 'eval', 'exec', 'xargs', 'env', 'command',
   'sudo', 'nice', 'nohup', 'time', 'timeout', 'pwsh', 'powershell', 'cmd', 'cmd.exe', 'find', 'parallel']);
 const SHELL_TOOLS = new Set(['Bash', 'Monitor']);
+const WORKERS = new Set(['test-writer', 'implementor']);
 
 // git's global options whose value can come as the next word; without this, `git --work-tree .
 // push` would read `.` as the verb.
@@ -323,6 +330,20 @@ function checkReviewRequest(command) {
   }
 }
 
+// The test-writer's and implementor's fence (worker-policy.cjs): every word of the command on
+// an allowlist, before the git and gh rules, which still judge any git or gh in it.
+function checkWorker(command, cwd, root) {
+  let tokens;
+  try {
+    tokens = tokenize(command);
+  } catch (e) {
+    if (e instanceof Refused) refuse(workerFence(e.message));
+    throw e;
+  }
+  const why = workerRefusal(tokens, cwd, root);
+  if (why) refuse(why);
+}
+
 function decide(input) {
   const agentId = input.agent_id;
   if (!agentId) return;
@@ -330,13 +351,15 @@ function decide(input) {
   // PowerShell has no reader here, and its quoting and call operators (& 'g'+'it', iex,
   // Start-Process) make one a losing game; sub-agents have Bash. An unknown tool is refused too.
   if (!SHELL_TOOLS.has(tool)) refuse(`${tool === 'PowerShell' ? 'PowerShell' : `the ${tool} tool`} is the main session's: sub-agents run commands through Bash, where the guard can read them.`);
+  const agentType = input.agent_type ?? '';
+  if (tool === 'Monitor' && WORKERS.has(agentType)) refuse(`Monitor is not the ${agentType}'s: it runs its brief's commands through Bash.`);
   if (tool === 'Monitor' && typeof input.tool_input?.command !== 'string') refuse('a Monitor with no command the guard can read is the main session\'s.');
   const command = input.tool_input?.command ?? '';
-  checkReviewRequest(command);
-  if (!/\b(git|gh)\b/.test(command)) return;
-  const agentType = input.agent_type ?? '';
   const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   const cwd = input.cwd || root;
+  if (WORKERS.has(agentType)) checkWorker(command, cwd, root);
+  checkReviewRequest(command);
+  if (!/\b(git|gh)\b/.test(command)) return;
   const architect = agentType === 'architect';
   const allowedHere = architect
     ? 'An architect runs read-only git and gh, plus `git add -- <files>` and `git commit -m <msg> -- <files>` on its own files. The branch, the working tree and the remote are the orchestrator\'s; ask it in a report.'
