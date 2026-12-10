@@ -197,7 +197,18 @@ project. A few things follow from that:
   have tests, run with node's own runner**, from any shell:
   `node --test ".claude/hooks/*.test.cjs" ".claude/skills/*/*.test.cjs"`. They ship with
   what they test, so a project that adapts a hook can run them too. The render script's
-  tests start a real browser and skip, visibly, on a machine without one. In this repo the write guard keeps test-writers and
+  tests start a real browser and skip, visibly, on a machine without one.
+  `node .github/scripts/run-tests.mjs` runs every tracked test file, as CI does.
+- **CI runs on Linux, macOS and Windows.** [ci.yml](.github/workflows/ci.yml) checks syntax
+  (`bash -n` under macOS's bash 3.2 too), runs every test file, lints the workflows, and
+  installs the package by four routes (the checkout's `bin`, `npm pack`, `npx` on the
+  tarball, and `npx github:` at the run's commit), checking each install against the
+  checkout byte for byte, its scripts' execute bits, and that its guards refuse and allow.
+  [scaffold.yml](.github/workflows/scaffold.yml) builds a project from the scaffold with the
+  bootstrap script and runs `cargo xtask check` on it, plants two violations to see the
+  check fail, and runs coverage. It runs when the scaffold changes and every week, since a
+  pinned lock file goes stale with no change here; a failed weekly run opens an issue.
+  Both skip a draft PR and run when it is marked ready. In this repo the write guard keeps test-writers and
   implementors out of `assets/`, so a Rust change there is made by an architect in a
   scratch install, without the loop.
 

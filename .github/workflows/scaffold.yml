@@ -1,0 +1,185 @@
+name: scaffold
+
+# Builds a project from the scaffold the way a user does (the installer, then the skill's
+# bootstrap script), makes its first commit, and runs its check and its coverage, on Linux,
+# macOS and Windows. A project bootstrapped from this kit working is the measure of every
+# change here, and nothing else measures it on three systems.
+#
+# It runs when what a project is built from changes, by dispatch, and weekly: the scaffold
+# pins a Cargo.lock and a toolchain, and the advisory database and the tools move without it
+# (a lock that passed in October failed `cargo deny` in December with no change here). A
+# failed weekly run opens an issue, or comments on the open one.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '.claude/skills/project-scaffold/assets/**'
+      - '.claude/skills/project-scaffold/bootstrap.cjs'
+      - '.claude/skills/project-scaffold/toolchain.json'
+      - '.claude/hooks/**'
+      - 'bin/**'
+      - 'package.json'
+      - '.github/workflows/scaffold.yml'
+      - '.github/actions/**'
+  push:
+    branches: [main]
+    # The same list as above.
+    paths:
+      - '.claude/skills/project-scaffold/assets/**'
+      - '.claude/skills/project-scaffold/bootstrap.cjs'
+      - '.claude/skills/project-scaffold/toolchain.json'
+      - '.claude/hooks/**'
+      - 'bin/**'
+      - 'package.json'
+      - '.github/workflows/scaffold.yml'
+      - '.github/actions/**'
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scaffold-${{ github.event_name == 'pull_request' && format('pr-{0}-{1}-draft-{2}', github.event.pull_request.number, github.event.pull_request.head.sha, github.event.pull_request.draft) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Install the harness into a new directory, then build the workspace with the bootstrap script
+        run: |
+          node bin/cli.mjs "$RUNNER_TEMP/project"
+          cd "$RUNNER_TEMP/project"
+          # --no-install: the tools come prebuilt below, from the same list. The install job
+          # further down runs the script's own install step.
+          node .claude/skills/project-scaffold/bootstrap.cjs --no-install
+          test -f Cargo.toml && test -f .gitignore && test ! -e gitignore
+          test "$(git config core.hooksPath)" = .githooks
+          if [ "$RUNNER_OS" != Windows ]; then test -x .githooks/pre-push; fi
+      - name: The tools toolchain.json lists
+        id: tools
+        run: echo "list=$(node -p 'require("./.claude/skills/project-scaffold/toolchain.json").cargo.join(",")')" >> "$GITHUB_OUTPUT"
+      # rust-toolchain.toml pins the version and components; `rustup install` installs them.
+      - name: The pinned toolchain
+        working-directory: ${{ runner.temp }}/project
+        run: rustup install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ runner.temp }}/project
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: ${{ steps.tools.outputs.list }}
+      - name: First commit
+        working-directory: ${{ runner.temp }}/project
+        run: |
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'chore: scaffold'
+          git ls-files -s .githooks/pre-push
+      - name: cargo xtask check on the starter tree
+        working-directory: ${{ runner.temp }}/project
+        run: |
+          out=$(cargo xtask check) || { echo "$out"; exit 1; }
+          echo "$out"
+          grep -q '^check: 9 passed, 0 failed$' <<<"$out"
+      # A green check that can't fail proves nothing: one planted line must fail one step.
+      - name: The check fails on a planted matches! and on a planted stub, and passes again without them
+        working-directory: ${{ runner.temp }}/project
+        run: |
+          printf 'fn p(x: Option<u8>) -> bool {\n    matches!(x, None)\n}\n' > crates/shared/src/planted.rs
+          if out=$(cargo xtask check); then echo "$out"; echo '::error::the check passed with a planted matches!'; exit 1; fi
+          grep -q '^FAIL  no-matches-macro$' <<<"$out"
+          grep -q '^check: 8 passed, 1 failed$' <<<"$out"
+          rm crates/shared/src/planted.rs
+          # Under xtask/, not crates/: a folder in crates/ with no manifest breaks the whole
+          # workspace, and crates/shared is the one place the stub search leaves out.
+          printf 'fn p() {\n    stub!("planted")\n}\n' > xtask/src/planted.rs
+          if out=$(cargo xtask check); then echo "$out"; echo '::error::the check passed with a planted stub'; exit 1; fi
+          grep -q '^FAIL  no-stubs$' <<<"$out"
+          grep -q '^check: 8 passed, 1 failed$' <<<"$out"
+          rm xtask/src/planted.rs
+          cargo xtask check
+      # git refuses --untracked with submodule recursion; both git steps pass the flag that
+      # keeps them running for a user whose config turns recursion on.
+      - name: The check passes under submodule.recurse=true
+        working-directory: ${{ runner.temp }}/project
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: submodule.recurse
+          GIT_CONFIG_VALUE_0: 'true'
+        run: cargo xtask check
+      - name: Coverage, as the project's own CI runs it
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}/project
+        env:
+          LLVM_PROFILE_FILE_NAME: 'coverage-%9m.profraw'
+        run: >
+          cargo llvm-cov nextest --workspace --profile ci
+          --ignore-filename-regex '(main\.rs|_tests\.rs|[\/]tests[\/])'
+          --fail-under-lines 90
+
+  # The bootstrap script's own install step, from source, which the build job skips for time.
+  # Weekly and by dispatch only: it compiles four tools.
+  install-step:
+    name: bootstrap with its install step
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Install the harness, bootstrap with the install step, commit, check
+        run: |
+          node bin/cli.mjs "$RUNNER_TEMP/project"
+          cd "$RUNNER_TEMP/project"
+          node .claude/skills/project-scaffold/bootstrap.cjs
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'chore: scaffold'
+          cargo xtask check
+
+  report-drift:
+    name: open or update the drift issue
+    needs: [build, install-step]
+    if: ${{ always() && github.event_name == 'schedule' && (needs.build.result != 'success' || needs.install-step.result != 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Weekly scaffold bootstrap failed
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open the issue, or comment on the open one
+        run: |
+          for label in ci blocked-on-dev-owner; do
+            gh label list --limit 200 --json name --jq '.[].name' | grep -qx "$label" || gh label create "$label"
+          done
+          body="The weekly run of scaffold.yml built a project from main's scaffold with the newest advisory database and tools, and it failed: $RUN_URL
+
+          If main hasn't changed since the last green run, a release or a new advisory is the likely cause. The choice: update the scaffold's Cargo.lock or pin, with the reason in the project-scaffold skill's Versions, or change the assets to work with it."
+          # By exact title from the label's list, not by search, which matches loosely.
+          number=$(gh issue list --state open --label ci --limit 200 --json number,title --jq "[.[] | select(.title == \"$TITLE\")][0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "It failed again: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" --label ci --label blocked-on-dev-owner --body "$body"
+          fi
