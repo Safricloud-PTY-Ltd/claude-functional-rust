@@ -130,14 +130,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --json --pack-destination "$RUNNER_TEMP/pack" > "$RUNNER_TEMP/pack/pack.json"
-          node -e '
-            const j = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-            const files = (Array.isArray(j) ? j[0] : Object.values(j)[0]).files.map((f) => f.path);
-            const local = files.filter((f) => /^\.claude\/(agent-memory|locks|territories)\/|^\.claude\/settings\.local\.json$/.test(f));
-            for (const need of ["bin/cli.mjs", "CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".claude/settings.json", ".claude/hooks/guard-git.sh"]) if (!files.includes(need)) { console.error(`the package lacks ${need}`); process.exit(1); }
-            if (local.length) { console.error(`the package holds local-only paths:\n  ${local.join("\n  ")}`); process.exit(1); }
-            console.log(`${files.length} file(s) in the package, none local-only`);
-          ' "$RUNNER_TEMP/pack/pack.json"
+          node .github/scripts/verify-pack.mjs "$RUNNER_TEMP/pack/pack.json"
       # From an empty directory, so npx can't find this checkout's package.json.
       - name: Install from the packed tarball with npx
         run: |

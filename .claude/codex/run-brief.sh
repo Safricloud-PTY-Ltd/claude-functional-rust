@@ -100,9 +100,10 @@ compare() {
 # territory it lies in (this brief's workstream comes from its id,
 # T-<workstream>-<phase>.<item>), else the reserve.
 print_touched() {
-  echo "touched ($(wc -l < "$base.touched")):"; sed 's/^/  /' "$base.touched"
+  # tr: macOS's wc pads its count with spaces ("touched (       1):", seen on macos-latest).
+  echo "touched ($(wc -l < "$base.touched" | tr -d ' ')):"; sed 's/^/  /' "$base.touched"
   [[ -s "$base.stray" ]] || return 0
-  echo "STRAY, not on Write: ($(wc -l < "$base.stray")). A path another agent holds a lock on, or one in"
+  echo "STRAY, not on Write: ($(wc -l < "$base.stray" | tr -d ' ')). A path another agent holds a lock on, or one in"
   echo "a sibling's territory, is almost certainly that agent's; check the rest with git diff."
   local ws=""; [[ "${id#?-}" =~ ^(.+)-[0-9]+\.[0-9]+$ ]] && ws="${BASH_REMATCH[1]}"
   node -e '
@@ -278,7 +279,7 @@ if (( resume )); then
   sid=$(sed -n 's/^session id:[[:space:]]*\([0-9a-fA-F-]*\).*/\1/p' "$base.out" 2>/dev/null | head -n 1)
   [[ -n "$sid" ]] || { echo "run-brief: no session id in $base.out to resume" >&2; finish 64; }
   printf '\n===== resume %s with %s\n' "$sid" "$answer" >> "$base.out"
-  out_from=$(wc -l < "$base.out")
+  out_from=$(wc -l < "$base.out" | tr -d ' ')
   codex exec resume -m "$model" -c model_reasoning_effort="$effort" ${tier[@]+"${tier[@]}"} \
     -c features.multi_agent_v2=true \
     -c sandbox_mode=workspace-write -c shell_environment_policy.inherit=all \
