@@ -5,7 +5,8 @@ use proptest::prelude::*;
 use super::run;
 use crate::core::check_steps;
 use crate::shell::FakeRunCommand;
-use crate::types::{Captured, CommandLine, Expectation, RunOutput, SpawnFailed, Step};
+use crate::testing::favourable_answer;
+use crate::types::{Captured, CommandLine, RunOutput, SpawnFailed};
 
 /// `cargo metadata` output describing a workspace the purity rule has nothing to say about.
 const PURE_METADATA: &str = r#"{"packages":[{"name":"shared","metadata":{"standards":{"kind":"core"}},"dependencies":[]}]}"#;
@@ -20,29 +21,13 @@ const ALL_OK_REPORT: &str = concat!(
     "ok    machete\n",
     "ok    no-stubs\n",
     "ok    purity\n",
-    "check: 8 passed, 0 failed\n",
+    "ok    no-matches-macro\n",
+    "check: 9 passed, 0 failed\n",
 );
-
-/// Answers one step the way a clean workspace would: the exit code its expectation calls a
-/// pass, and for the purity step [`PURE_METADATA`] on standard output.
-fn favourable_answer(step: &Step) -> Captured {
-    let (exit_code, stdout) = match step.expectation {
-        Expectation::ExitZero => (0, ""),
-        Expectation::NoMatches => (1, ""),
-        Expectation::PureCoreCrates => (0, PURE_METADATA),
-    };
-    Captured {
-        exit_code: Some(exit_code),
-        stdout: String::from(stdout),
-        stderr: String::new(),
-    }
-}
 
 #[test]
 fn returns_exit_code_two_and_the_usage_lines_when_there_are_no_arguments() {
     let args: Vec<String> = Vec::new();
-    // An empty fake answers every command line with a spawn failure, so a check run against it
-    // exits 1 with eight FAIL lines; exit code 2 is only reachable without calling the runner.
     let runner = FakeRunCommand::new(Vec::new());
 
     assert_eq!(
@@ -57,7 +42,6 @@ fn returns_exit_code_two_and_the_usage_lines_when_there_are_no_arguments() {
 #[test]
 fn returns_exit_code_two_and_names_the_argument_when_the_command_is_unknown() {
     let args = vec![String::from("build")];
-    // As above: an empty fake would have produced failures, and exit code 2 rules that out.
     let runner = FakeRunCommand::new(Vec::new());
 
     assert_eq!(
@@ -102,7 +86,7 @@ fn returns_exit_code_zero_and_an_ok_line_per_step_when_every_step_is_answered_fa
     let responses: Vec<(CommandLine, Result<Captured, SpawnFailed>)> = check_steps()
         .into_iter()
         .map(|step| {
-            let captured = favourable_answer(&step);
+            let captured = favourable_answer(&step, PURE_METADATA);
             (step.command_line, Ok(captured))
         })
         .collect();
@@ -123,7 +107,7 @@ fn returns_exit_code_zero_and_the_same_report_when_check_is_followed_by_further_
     let responses: Vec<(CommandLine, Result<Captured, SpawnFailed>)> = check_steps()
         .into_iter()
         .map(|step| {
-            let captured = favourable_answer(&step);
+            let captured = favourable_answer(&step, PURE_METADATA);
             (step.command_line, Ok(captured))
         })
         .collect();
@@ -155,7 +139,7 @@ fn judges_every_later_step_when_a_step_in_the_middle_fails() {
                     stderr: String::new(),
                 }
             } else {
-                favourable_answer(&step)
+                favourable_answer(&step, PURE_METADATA)
             };
             (step.command_line, Ok(captured))
         })
@@ -177,7 +161,8 @@ fn judges_every_later_step_when_a_step_in_the_middle_fails() {
                 "ok    machete\n",
                 "ok    no-stubs\n",
                 "ok    purity\n",
-                "check: 7 passed, 1 failed\n",
+                "ok    no-matches-macro\n",
+                "check: 8 passed, 1 failed\n",
             )),
         }
     );
@@ -209,7 +194,9 @@ fn fails_every_step_with_the_spawn_detail_when_the_fake_answers_nothing() {
                 "    could not start git: no fake response for this command line\n",
                 "FAIL  purity\n",
                 "    could not start cargo: no fake response for this command line\n",
-                "check: 0 passed, 8 failed\n",
+                "FAIL  no-matches-macro\n",
+                "    could not start git: no fake response for this command line\n",
+                "check: 0 passed, 9 failed\n",
             )),
         }
     );

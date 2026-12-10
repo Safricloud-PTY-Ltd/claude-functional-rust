@@ -91,15 +91,9 @@ fn captured(exit_code: i32, stdout: &str) -> Captured {
     }
 }
 
-/// Answers one step the way a clean workspace would: the exit code its expectation calls a pass,
-/// and for the purity step `metadata` on standard output.
-fn favourable_answer(step: &Step, metadata: &str) -> Captured {
-    match step.expectation {
-        Expectation::ExitZero => captured(0, ""),
-        Expectation::NoMatches => captured(1, ""),
-        Expectation::PureCoreCrates => captured(0, metadata),
-    }
-}
+#[path = "../src/testing/favourable_answer.rs"]
+mod favourable_answer;
+use favourable_answer::favourable_answer;
 
 /// The fake's table for a run in which every step is answered favourably, the purity step with
 /// `metadata`.
@@ -190,10 +184,11 @@ fn reports_every_step_passed_and_exits_zero_when_the_workspace_is_clean() {
             "ok    machete\n",
             "ok    no-stubs\n",
             "ok    purity\n",
-            "check: 8 passed, 0 failed\n",
+            "ok    no-matches-macro\n",
+            "check: 9 passed, 0 failed\n",
         )
     );
-    assert!(output.report.ends_with("check: 8 passed, 0 failed\n"));
+    assert!(output.report.ends_with("check: 9 passed, 0 failed\n"));
     assert_eq!(output.exit_code, 0);
 }
 
@@ -215,7 +210,8 @@ fn fails_the_purity_step_naming_the_core_crate_and_its_third_party_dependency() 
             "ok    no-stubs\n",
             "FAIL  purity\n",
             "    orders: core crate depends on serde_json, which is not a workspace core crate\n",
-            "check: 7 passed, 1 failed\n",
+            "ok    no-matches-macro\n",
+            "check: 8 passed, 1 failed\n",
         )
     );
     assert_eq!(output.exit_code, 1);
@@ -239,7 +235,8 @@ fn fails_the_purity_step_when_a_workspace_crate_declares_no_kind() {
             "ok    no-stubs\n",
             "FAIL  purity\n",
             "    mystery: no [package.metadata.standards] kind (core, adapter, app or tool)\n",
-            "check: 7 passed, 1 failed\n",
+            "ok    no-matches-macro\n",
+            "check: 8 passed, 1 failed\n",
         )
     );
     assert_eq!(output.exit_code, 1);
@@ -267,7 +264,8 @@ fn fails_the_stub_search_with_the_leftover_stub_indented_in_the_report() {
         "FAIL  no-stubs\n",
         indented.as_str(),
         "ok    purity\n",
-        "check: 7 passed, 1 failed\n",
+        "ok    no-matches-macro\n",
+        "check: 8 passed, 1 failed\n",
     ]
     .concat();
     assert_eq!(output.report, expected);
@@ -276,11 +274,18 @@ fn fails_the_stub_search_with_the_leftover_stub_indented_in_the_report() {
 
 #[test]
 fn fails_only_the_step_whose_tool_is_not_installed_and_says_could_not_start() {
+    // Keyed to the command line the real tool is started with, not taken from `check_steps`,
+    // so a machete step that went back to `cargo machete` gets a favourable answer instead.
+    let machete = CommandLine {
+        program: String::from("cargo-machete"),
+        args: Vec::new(),
+    };
     let missing = Err(SpawnFailed {
-        program: String::from("cargo"),
+        program: String::from("cargo-machete"),
         reason: String::from("program not found"),
     });
-    let runner = FakeRunCommand::new(table_answering(PURE_METADATA, "machete", &missing));
+    let table = [vec![(machete, missing)], favourable_table(PURE_METADATA)].concat();
+    let runner = FakeRunCommand::new(table);
 
     let output = run(&check_args(), &runner);
 
@@ -293,13 +298,42 @@ fn fails_only_the_step_whose_tool_is_not_installed_and_says_could_not_start() {
             "ok    doctest\n",
             "ok    deny\n",
             "FAIL  machete\n",
-            "    could not start cargo: program not found\n",
+            "    could not start cargo-machete: program not found\n",
             "ok    no-stubs\n",
             "ok    purity\n",
-            "check: 7 passed, 1 failed\n",
+            "ok    no-matches-macro\n",
+            "check: 8 passed, 1 failed\n",
         )
     );
     assert_eq!(output.exit_code, 1);
+}
+
+#[test]
+fn does_not_call_the_runner_when_the_command_is_unknown() {
+    let runner = CountingRunner {
+        steps: check_steps(),
+        calls: AtomicUsize::new(0),
+        out_of_order: AtomicBool::new(false),
+    };
+
+    let output = run(&[String::from("build")], &runner);
+
+    assert_eq!(output.exit_code, 2);
+    assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn does_not_call_the_runner_when_no_command_is_given() {
+    let runner = CountingRunner {
+        steps: check_steps(),
+        calls: AtomicUsize::new(0),
+        out_of_order: AtomicBool::new(false),
+    };
+
+    let output = run(&[], &runner);
+
+    assert_eq!(output.exit_code, 2);
+    assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
 }
 
 #[test]
